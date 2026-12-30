@@ -96,10 +96,13 @@ export function loadFixture(file = join(HERE, 'fixtures', 'phone_api.json.gz')) 
    - 2026-12-28 (RUN): Cash hand-in ends with the card payments nobody is named on:
      two lists, empty here.
    - 2026-12-30 (OPS): the car screen has Call beside its last driver, and asks
-     for the numbers on file and today's calls: nobody has one here. */
+     for the numbers on file and today's calls: nobody has one here.
+   - 2026-12-30 (OPS): Fleet right now asks which of its cars are Teslas one may
+     lock, find or cool: none here (test/live_calls.test.mjs has them). */
 const SAFETY_SINCE = {
   '/api/contacts': { people: [], loose: [] }, '/api/calls': { day: null, rows: [] },
   '/api/card/review': { rows: [] },
+  '/api/tesla/control': { on: false, key: { ok: true }, spent: { usd: 0 }, limit_usd: 0, cars: [] },
   '/api/card/machines': { today: null, machines: [], open: 0, net: 0, with_open: 0 },
   '/api/alerts/by-driver?period=month&grain=auto': { rows: [
     ['Test Driver One', 812, 450, 180.4], ['Test Driver Two', 240, 380, 63.2], ['Test Driver Three', 95, 410, 23.2], ['Test Driver Four', 60, 90, 66.7],

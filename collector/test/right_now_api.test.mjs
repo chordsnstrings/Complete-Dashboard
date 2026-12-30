@@ -27,7 +27,8 @@
      · by-vehicle ordered by every alert          1 check of section 4
      · the week's own coverage out of the weekly  1 check of section 5
      · the watched cars out of the weekly         1 check of section 5
-     · the day out of safetyLimits' WHERE         1 check of section 5 */
+     · the day out of safetyLimits' WHERE         1 check of section 5
+     · detached_at out of /api/live's join        1 check of section 1 (2026-12-30) */
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -59,6 +60,11 @@ await put('uber', 'T300', 5, { status: 'ONLINE' });
 await put('cabman', 'T400', 2880, { lat: 25.05, lng: 55.15, speed: 60, status: 'Active', seat: false });
 await put('cabman', 'T500', -60, { lat: 25.4, lng: 55.5 });
 await put('cabman', 'T500', 8, { lat: 25.3, lng: 55.4, speed: 0 });
+/* Who has T100: an account joined to a person. T200: joined once, taken apart
+   since. T300: an account of nobody. */
+await q(`INSERT INTO driver (id, full_name) VALUES (901, 'Test Driver One'), (902, 'Test Driver Two')`);
+await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis, detached_at) VALUES ('uber', 'U-1', 901, 'human', NULL), ('uber', 'U-2', 902, 'human', now())`);
+await q(`INSERT INTO vehicle_driver_day (plate, day, driver_ext_id, driver_name, platform, fleet_id, trips, is_primary) VALUES ('T100', $1::date, 'U-1', 'Test Driver One', 'uber', 'ecosine', 3, true), ('T200', $1::date, 'U-2', 'Test Driver Two', 'uber', 'ecosine', 3, true), ('T300', $1::date, 'U-3', 'Test Driver Three', 'uber', 'ecosine', 3, true)`, [dubaiDay()]);
 
 const app = await mountAll(db, { serverRoutes: true });
 const get = async (p) => (await app.get(p)).body;
@@ -67,6 +73,9 @@ console.log('\n1 · the newest position beside the newest status');
 {
   const rows = await get('/api/live');
   const by = Object.fromEntries((Array.isArray(rows) ? rows : []).map((r) => [r.plate, r]));
+  check('the driver of a car comes with their account and their person, so the row can call them', by.T100?.current_driver_id === 'U-1' && by.T100?.current_person_id === 901, J(by.T100));
+  check('an account taken off its person, or of nobody, is the account alone', by.T200?.current_driver_id === 'U-2' && by.T200.current_person_id === null && by.T300?.current_driver_id === 'U-3' && by.T300.current_person_id === null, J([by.T200, by.T300]));
+  check('and no car is listed twice for it', rows.length === new Set(rows.map((r) => r.plate)).size && rows.length === 5, J(rows.length));
   const a = by.T100 || {};
   check('the row itself is still the newest of any source: Uber\'s status, no coordinate', a.source === 'uber' && a.lat == null, J([a.source, a.lat]));
   check('…and the tracker\'s position travels beside it, with its own age', a.position?.source === 'fms' && +a.position?.lat === 25.1 && a.position?.age_min === 4, J(a.position));

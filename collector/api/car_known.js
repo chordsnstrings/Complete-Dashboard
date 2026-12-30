@@ -28,6 +28,8 @@ import { placeAtArea } from './place_sql.js';
 import { drivenSince } from './upkeep_service.js';
 import { dubaiIso } from '../src/util.js';
 
+const dubaiStamp = (t) => { const d = new Date(new Date(t).getTime() + 4 * 36e5).toISOString(); return `${d.slice(0, 10)} ${d.slice(11, 16)}`; };
+
 const clock = (c) => `to_char(${c} AT TIME ZONE 'Asia/Dubai', 'YYYY-MM-DD HH24:MI')`;
 const PLATFORM = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'hotel' };
 const SURE = { strong: 'sure', suggested: 'likely', choose: 'more than one is possible', nobody: 'not known' };
@@ -41,28 +43,35 @@ export async function carByPlate(q, raw, fleet = null) {
   return c || null;
 }
 
-async function whoNow(q, plate) {
+/* At a minute, or now. A handover stands until the next one, in the past as much
+   as today: src/toll_match.js reads handovers from a view `car_held` that no
+   schema has made (found 2026-12-30), so a car signed for on Monday and hit on
+   Tuesday had "nobody had a booking on this car that day". The handover is asked
+   here first; where a booking after it says otherwise the bookings answer. */
+async function lastTold(q, plate, at = null) {
   const [h] = await q(`SELECT h.to_person::int AS person_id, d.full_name AS name, ${clock('h.at')} AS since FROM car_handover h LEFT JOIN driver d ON d.id = h.to_person
-      WHERE h.plate = $1 AND h.undone_at IS NULL AND h.at <= now() ORDER BY h.at DESC, h.id DESC LIMIT 1`, [plate]);
+      WHERE h.plate = $1 AND h.undone_at IS NULL AND h.at <= coalesce($2::timestamptz, now()) ORDER BY h.at DESC, h.id DESC LIMIT 1`, [plate, at]);
   const [b] = await q(`SELECT t.platform, coalesce(d.full_name, t.driver_name) AS name, p.driver_id::int AS person_id, ${clock('t.requested_at')} AS since, ${clock('coalesce(t.ended_at, t.requested_at + make_interval(secs => t.duration_s))')} AS until
       FROM trip t LEFT JOIN driver_platform_id p ON p.platform = t.platform AND p.external_id = t.driver_ext_id AND p.detached_at IS NULL LEFT JOIN driver d ON d.id = p.driver_id
-     WHERE t.plate = $1 AND t.platform <> 'fms' AND (coalesce(btrim(t.driver_ext_id), '') <> '' OR coalesce(btrim(t.driver_name), '') <> '') AND t.requested_at <= now()
-     ORDER BY t.requested_at DESC LIMIT 1`, [plate]);
+     WHERE t.plate = $1 AND t.platform <> 'fms' AND (coalesce(btrim(t.driver_ext_id), '') <> '' OR coalesce(btrim(t.driver_name), '') <> '') AND t.requested_at <= coalesce($2::timestamptz, now())
+     ORDER BY t.requested_at DESC LIMIT 1`, [plate, at]);
   const from = b ? { ...b, how: `the last booking, ${PLATFORM[b.platform] || b.platform}` } : null;
-  /* A handover stands until the next one; a later booking by another driver says
-     somebody forgot to write one, and the page says both. */
+  /* A later booking by another driver says somebody forgot to write a handover,
+     and the page says both. */
+  const but = h ? { but: `The last handover, ${h.since}, says ${h.person_id == null ? 'the office' : h.name}. A booking after it names another driver.` } : {};
   if (h && (!from || from.since <= h.since || from.person_id === h.person_id)) {
     if (h.person_id == null) return { strength: 'strong', person_id: null, name: null, office: true, since: h.since, how: 'given back to the office at the last handover', candidates: [] };
     return { strength: 'strong', person_id: h.person_id, name: h.name, office: false, since: h.since, how: 'signed for it at the last handover', candidates: [] };
   }
-  if (from) return { strength: 'suggested', person_id: from.person_id, name: from.name, office: false, since: from.since, until: from.until, how: from.how, candidates: [],
-    ...(h ? { but: `The last handover, ${h.since}, says ${h.person_id == null ? 'the office' : h.name}. A booking after it names another driver.` } : {}) };
+  if (at) return { none: true, ...but };
+  if (from) return { strength: 'suggested', person_id: from.person_id, name: from.name, office: false, since: from.since, until: from.until, how: from.how, candidates: [], ...but };
   return { strength: 'nobody', person_id: null, name: null, office: false, since: null, how: 'no handover and no booking names a driver', candidates: [] };
 }
 
 async function whoAt(q, plate, at) {
+  const told = await lastTold(q, plate, at); if (!told.none) return told;
   const w = await whoHadCar(q, { plate, at });
-  return { strength: w.strength, person_id: w.person_id == null ? null : Number(w.person_id), name: w.name, office: false, since: null, how: w.how,
+  return { ...(told.but ? { but: told.but } : {}), strength: w.strength, person_id: w.person_id == null ? null : Number(w.person_id), name: w.name, office: false, since: null, how: w.how,
     candidates: (w.candidates || []).filter((c) => c.person_id != null).map((c) => ({ person_id: Number(c.person_id), name: c.name, bookings: c.bookings, first: c.first, last: c.last })) };
 }
 
@@ -71,10 +80,11 @@ async function whoAt(q, plate, at) {
 async function kilometers(q, plate, at, today) {
   const seen = at || new Date().toISOString();
   const [c] = await q(garageOdometerSql, [plate, seen]);
-  if (c?.km) return { km: Math.round(Number(c.km)), about: false, from: 'the CABMAN tracker', at: null };
+  /* With its own minute: a form that fills this in says how old it is. */
+  if (c?.km) return { km: Math.round(Number(c.km)), about: false, from: 'the CABMAN tracker', source: 'cabman', at: dubaiStamp(c.at), age_min: Math.max(0, Math.round((Date.parse(seen) - new Date(c.at).getTime()) / 6e4)) };
   if (at) return null;
   const [k] = await q(`SELECT km::float AS km, to_char(day, 'YYYY-MM-DD') AS day, how FROM (
-        SELECT km, on_day AS day, 'the monthly reading' AS how, id FROM car_km WHERE plate = $1 AND undone_at IS NULL
+        SELECT km, on_day AS day, CASE WHEN source IS NULL THEN 'the monthly reading' ELSE 'the monthly reading, from its tracker' END AS how, id FROM car_km WHERE plate = $1 AND undone_at IS NULL
         UNION ALL SELECT km, (at AT TIME ZONE 'Asia/Dubai')::date, 'the last handover', id FROM car_handover WHERE plate = $1 AND km > 0 AND undone_at IS NULL
         UNION ALL SELECT coalesce(km_out, km_in), (coalesce(back_at, in_at) AT TIME ZONE 'Asia/Dubai')::date, 'the last garage visit', id FROM garage_visit WHERE plate = $1 AND voided_at IS NULL AND NOT history_undated AND coalesce(km_out, km_in) > 0 AND coalesce(back_at, in_at) IS NOT NULL
           AND CASE WHEN km_out IS NOT NULL THEN km_out_from ELSE km_in_from END = 'typed') x ORDER BY day DESC, id DESC LIMIT 1`, [plate]);
@@ -87,7 +97,7 @@ async function kilometers(q, plate, at, today) {
 export async function carKnown(q, { plate, fleet = null, at = null }) {
   const car = await carByPlate(q, plate, fleet); if (!car) return null; const today = dubaiIso();
   const [who, place, battery, km] = await Promise.all([
-    at ? whoAt(q, car.plate, at) : whoNow(q, car.plate),
+    at ? whoAt(q, car.plate, at) : lastTold(q, car.plate),
     at ? [] : q(`SELECT t.source, ${clock('t.captured_at')} AS at, round(extract(epoch FROM now() - t.captured_at) / 60)::int AS age_min, ${placeAtArea('t.lat', 't.lng')} AS place, t.lat::float AS lat, t.lng::float AS lng
         FROM ${NEWEST_POSITION('$1')} t`, [car.plate]),
     at ? [] : q(`SELECT x.battery_level::float AS level, ${clock('x.read_at')} AS at, round(extract(epoch FROM now() - x.read_at) / 60)::int AS age_min FROM tesla_reading x WHERE upper(btrim(x.vin)) IN (${PLATE_VIN}) AND x.battery_level IS NOT NULL ORDER BY x.read_at DESC LIMIT 1`, [car.plate]),

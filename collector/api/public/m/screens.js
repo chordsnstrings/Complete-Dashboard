@@ -50,6 +50,7 @@ import { EVERYBODY, readLate, lateClaim, drawLate, lateRest, keepLate, ownStart 
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay, spanWords as lpSpan, pts as lpPts } from '../lowperf.js';
 import { reach } from '../reach.js';
 import { focusSwitch } from './focus-m.js';
+import { isTesla, maySend, teslaControl, teslaQuick } from '../tesla_quick.js';
 import { carsOf, countsOf, feedsDown, downWhy, ageText, byState, noPlaceWhy, untracked, FRESH_MIN } from '../live_model.js';
 import { safetyOf, timesFleet, typeMakes, typeLabel } from '../safety_model.js';
 import { unitFor } from '../metric_unit.js';
@@ -989,7 +990,8 @@ async function fleet(deck, ctx) {
    one car's day are the desktop's module, at #live/map and #live/day. */
 async function live(deck, ctx) {
   skeleton(deck, 4);
-  const feed = await api('/api/live').catch(() => null);
+  const [feed, ctl] = await Promise.all([api('/api/live').catch(() => null),
+    maySend() ? Promise.race([teslaControl().catch(() => null), new Promise((r) => { setTimeout(r, 4000, null); })]) : null]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
   if (!feed) { failed(deck, new Error('The live feed could not be fetched.')); return; }
@@ -1031,7 +1033,15 @@ async function live(deck, ctx) {
   /* Which feed saw each car, as SPEC §4's row marker: a 3px rule in the
      channel's identity in the gutter, never a tinted row and never the plate
      in a colour. The feed's name stays in the sub-line. */
-  list.forEach((c, i) => { rowMark(vehRows.children[i], c.source || 'uber'); vehRows.children[i].classList.add('wrapsub'); });
+  /* Under each car, outside its link: who has it, Call, and on a Tesla Lock, Find
+     and Cool. A button inside the row's own link would open the car instead. */
+  [...vehRows.children].forEach((r, i) => {
+    const c = list[i]; rowMark(r, c.source || 'uber'); r.classList.add('wrapsub');
+    const w = el('div', 'lv-car'); r.replaceWith(w); w.append(r);
+    if (c.driver) w.append(el('div', 'lv-who', `<span>${esc(c.driver)}${c.driverDay && String(c.driverDay).slice(0, 10) < dubaiDay() ? ` <span class="dim">as of ${esc(dayStr(c.driverDay))}</span>` : ''}</span>${reach({ person: c.person, account: c.driverId, name: c.driver, about: 'live' })}`));
+    if (isTesla(ctl, c.plate)) w.append(el('div', 'lv-tesla', teslaQuick(c.plate)));
+  });
+  if (maySend() && !ctl) deck.append(el('p', 'm-cap', 'Whether the Teslas can be controlled could not be read, so Lock, Find and Cool are not here now.'));
 }
 
 /* ── Safety and unauthorized ────────────────────────────────────────────── */

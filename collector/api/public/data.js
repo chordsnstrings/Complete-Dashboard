@@ -183,6 +183,13 @@ export const retentionNow = () => [...seen.values()];
 export const currentGen = () => renderGen;
 export const alive = (g) => g === renderGen;
 
+/** Is somebody in the middle of a row's own form (Call, a text: ./reach.js; a
+    command to a Tesla: ./tesla_quick.js)? A page that draws itself again by
+    itself waits for it. A form that has done its work and only says so has no
+    box or button left, and holds nothing. */
+const BUSY = ':is(.rc-row, .rc-pane) :is(input, textarea, select, button), [data-hold]';
+export const formOpen = () => typeof document !== 'undefined' && !!document.querySelector(BUSY);
+
 /* Fetch, but answer from what we last knew if we have it.
    ─────────────────────────────────────────────────────────────────────────
    A page issues between five and fifteen of these and shows skeletons until

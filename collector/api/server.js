@@ -2426,6 +2426,12 @@ app.get('/api/live', wrap(async (_, res) => res.json(await q(
           round(extract(epoch FROM now() - s.captured_at) / 60)::int AS fix_age_min,
           round(extract(epoch FROM now() - s.polled_at) / 60)::int AS poll_age_min,
           cd.driver_name AS current_driver, cd.as_of AS driver_as_of,
+          /* WHO, NOT ONLY WHAT THEY ARE CALLED (OPS, 2026-12-30). The row carried
+             a name and nothing to open or to ring: 136 of 136 rows on production
+             had the name and none had an id. current_driver_id is the account the
+             custody record is on, current_person_id the person behind it, null
+             while the account is joined to nobody. */
+          cd.driver_ext_id AS current_driver_id, dp.driver_id::int AS current_person_id,
           /* THE GROUND IT IS ON, named by the fleet's own history
              (api/place_sql.js). Added 2026-10-13 for the assistant, which is
              asked "where is L19262" and must not answer with a decimal pair;
@@ -2467,6 +2473,7 @@ app.get('/api/live', wrap(async (_, res) => res.json(await q(
    LEFT JOIN LATERAL ${NEWEST_POSITION('p.plate', ROSTER_KEEP('t.'))} g ON true
    LEFT JOIN LATERAL ${NEWEST_PLATFORM_STATUS('p.plate')} u ON true
    LEFT JOIN vehicle_current_driver cd ON cd.plate = s.plate
+   LEFT JOIN driver_platform_id dp ON dp.platform = cd.platform AND dp.external_id = cd.driver_ext_id AND dp.detached_at IS NULL
    WHERE p.plate IS NOT NULL
    ORDER BY s.plate`, [excludedPlates(await fleetRoster(q))]))));
 

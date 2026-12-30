@@ -31,6 +31,11 @@ async function build(plates) {
   await fetch(`${at}/api/fleet/cars`).then((r) => r.json());
   await post('/api/fleet/cars', { plate: 'T00077', vin: 'MADEUPVN900000077', make: 'BYD', model: 'Seal', year: 2026, color: 'White', fleet_id: 'ecosine', first_day: plus(today, -3), note: 'From the dealer' });
   for (const [plate, km, back] of [[a, '61,200', 35], [b, '48,900', 20], [c, '92,400', 50], [d, '15,300', 5]]) if (plate) await post('/api/upkeep/km', { rows: [{ plate, km, on_day: plus(today, -back) }] });
+  /* The trackers' own counters (api/km_trackers.js): FMS in the Egari cars, CABMAN in
+     the others. Three agree with what was read, the second car's does not. */
+  const count = (plate, source, days, km) => q(`INSERT INTO telemetry_snapshot (source, plate, fleet_id, captured_at, polled_at, odometer) VALUES ($1, $2, 'ecosine', now() - make_interval(mins => $3::int), now(), $4) ON CONFLICT DO NOTHING`, [source, plate, Math.round(days * 1440) + 4, km]);
+  const box = (i) => (i % 3 ? 'cabman' : 'fms'); for (const [i, km, back, off] of [[0, 61200, 35, 12], [1, 48900, 20, -2800], [2, 92400, 50, 25], [3, 15300, 5, -8]]) if (plates[i]) { await count(plates[i], box(i), back + 0.6, km + off - 60); await count(plates[i], box(i), back - 0.6, km + off + 70); }
+  for (const [i, p] of plates.entries()) await count(p, box(i), 0, [68400, 50100, 101900, 16100][i] || 30000 + i * 4100);
   await post('/api/upkeep/rule', { work_type: 'service', every_km: '10000', every_months: '12', why: 'The maker\u2019s service book' }); await post('/api/upkeep/rule', { work_type: 'service', make: 'Tesla', model: 'Model Y', not_needed: true, why: 'An electric car has no oil' }); await post('/api/upkeep/rule', { work_type: 'tyres', every_km: '45000', why: 'What our tires last' });
   for (const [plate, km, back, w] of [[b, '39,500', 90, 'service'], [c, '80,100', 210, 'service'], [d, '15,000', 6, 'service'], [c, '55,000', 400, 'tyres'], [a, '20,000', 300, 'tyres']]) if (plate) await post('/api/upkeep/done', { plate, work_type: w, km, on_day: plus(today, -back), why: 'The old invoice' });
   const [g] = await q(`INSERT INTO garage (name, kind, created_by) VALUES ('Our own workshop', 'general', 'ahsan') RETURNING id`); if (e) await q(`INSERT INTO garage_visit (plate, kind, garage_id, work_type, state, in_at, opened_by) VALUES ($1, 'maintenance', $2, 'brakes', 'repair', now() - interval '1 day', 'ahsan')`, [e, g.id]);
@@ -47,6 +52,6 @@ export const practiceCars = (plates) => (req, res, next) => {
 export function mountUpkeepMocks(app, { plates = () => ['X10001', 'X10002', 'X10003', 'X10004', 'X10005'] } = {}) {
   const real = practiceCars(plates);
   /* Named one by one, for test/mockapi.test.mjs. */
-  app.get('/api/upkeep/service', real); app.get('/api/upkeep/parts', real); app.get('/api/export/car-km.xlsx', real);
+  app.get('/api/upkeep/service', real); app.get('/api/upkeep/km/trackers', real); app.get('/api/upkeep/parts', real); app.get('/api/export/car-km.xlsx', real);
   app.post(/^\/api\/upkeep(\/|$)/, real);
 }

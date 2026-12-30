@@ -29,6 +29,7 @@ import { WORK_TYPE, labelOf } from './garage_model.js';
 import { read, mayCost, seesCosts, costsWhy, seesNames, noName, whoField, saveLine, input, area, select, choice, digits, today, localBox, fromBox } from './garage_ui.js';
 import { checkLine, checksList, proofField, reasonForm, sendCost, mayRecordCost, mayApprove, mayCharge, aed, plainDays, whoName, mustRead } from './cost_ui.js';
 import { opener, kv, driverPick, fileForm } from './garagevisit.js';
+import { askCar, fillBox, fillDriver, pastOf } from './filled.js';
 
 /* The garage's people open and update an accident, and so does whoever answers
    for safety: Safety took the call about one and could only read (2026-12-28).
@@ -140,6 +141,26 @@ function foldAsks(host, box, shown) {
 }
 const driverHtml = (r) => (!seesNames() ? none(noName('')) : r.person_id != null ? entity('driver', personAddr(r.person_id), r.driver || 'Driver') : r.no_driver_why ? `${none('nobody')}<div class="dim">${esc(r.no_driver_why)}</div>` : none('not said'));
 
+/* WHO HAD THE CAR AT THAT MINUTE, proposed (FIX-STATUS OPS, 2026-12-30). A fine's
+   form has asked the bookings since its first day; an accident asked the person
+   who was standing at the road. The same answer (src/toll_match.js) is put into
+   the box and says so under it (./filled.js). A driver the app is not sure of is
+   put there marked "Likely" and has to be agreed to: the name decides who may be
+   asked to pay a part. Returns what still has to be said, or null. */
+function whoWasIn(f, { plate, when, driver, nobody, own }) {
+  if (!driver.box) return () => null; const F = fillBox(driver.box, { own, form: f, set: driver.set }); let turn = 0; const empty = () => nobody.value.trim();
+  const look = async () => {
+    turn += 1; const me = turn; F.say(''); const p = plate.value.trim(); if (!p || !fromBox(when.value)) return; if (empty()) return; let k;
+    try { k = await askCar(p, pastOf(when.value)); } catch (e) { if (me === turn && f.isConnected) F.say(`Who had it could not be found: ${esc(plainDays(e.message))}`); return; }
+    if (me !== turn || !f.isConnected || empty()) return;
+    fillDriver(F, driver.box, k.who, { ask: 'Choose who was driving, or say that nobody was.', confirm: 'Yes, it was them', add: driver.add });
+  };
+  plate.addEventListener('change', look); when.addEventListener('change', look);
+  /* Nobody was driving: the name the app put there goes out again. */
+  nobody.addEventListener('input', () => { if (empty()) { turn += 1; F.say(''); } }); nobody.addEventListener('change', () => { if (!empty()) look(); });
+  if (plate.value) look(); return () => (F.unsure ? 'Say if the driver the app found is right: press “Yes, it was them”, or choose another.' : null);
+}
+
 /* ═══ RECORDING ONE ═══════════════════════════════════════════════════════ */
 async function renderNew(root, plateIn) {
   root.innerHTML = '';
@@ -159,12 +180,13 @@ async function renderNew(root, plateIn) {
   const place = input(f, 'Where', { placeholder: 'Road or area', key: 'place' });
   const driver = await driverPick(f, from?.driver_id ?? null); if (!f.isConnected) return undefined;
   const nobody = input(f, 'Nobody was driving? Say why', { placeholder: 'It was parked', key: 'no_driver_why' });
+  const unsure = whoWasIn(f, { plate, when, driver, nobody, own: from?.driver_id != null });
   const fault = choice(f, 'The police report', REPORT_COLORS, { value: from?.fault || null, key: 'fault' });
   const police = input(f, 'Police report number', { value: from?.police_report || '', placeholder: 'Leave empty if it is not here yet', key: 'police_report' });
   const what = area(f, 'What happened', { value: from?.reason || '', placeholder: 'In a few words', key: 'what_happened' });
   whoField(f);
   saveLine(f, { label: 'Record the accident', path: '/api/accidents/record',
-    check: () => [plate.value.trim() ? null : 'Choose the car.', fromBox(when.value) ? null : 'Say when it happened.', driver.check(), fault.value ? null : 'Say what the report shows, even "Not decided yet".'].filter(Boolean),
+    check: () => [plate.value.trim() ? null : 'Choose the car.', fromBox(when.value) ? null : 'Say when it happened.', driver.check(), unsure(), fault.value ? null : 'Say what the report shows, even "Not decided yet".'].filter(Boolean),
     body: () => ({ plate: plate.value.trim().toUpperCase(), happened_at: when.value, place: place.value.trim() || null, person_id: driver.id(), no_driver_why: driver.id() == null ? nobody.value.trim() || null : null, fault: fault.value,
       police_report: police.value.trim() || null, what_happened: what.value.trim() || null, ...(from ? { visit_id: Number(visitId) } : {}) }),
     done: (out) => { location.hash = href('accident', out.id); } });
