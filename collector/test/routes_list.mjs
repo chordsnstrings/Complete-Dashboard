@@ -7,7 +7,9 @@
 
    Entity ids are the mock's. Both harnesses substitute real ones when pointed
    at a real database; see the SUB table in each. */
-export const ROUTES = [
+import { VIEWS } from '../api/public/menu.js';
+
+const LISTED = [
   // The first screen and its two ledgers.
   /* Company money (Stage 9): what is owed, one supplier, the bank, the month. */
   'suppliers', 'suppliers/s2', 'cost-types', 'vehicle-costs', 'bank-match', 'month-close', 'month-close/2026-10',
@@ -110,3 +112,10 @@ export const ROUTES = [
   'unit?days=90&fleet=ecosine', 'unit/assets?days=7&platform=uber',
   'segments/verdict/unauthorized?days=180',
 ];
+
+/* Every page of the menu that no line above opens, at its plain address. The menu
+   is the list, so a new page is walked from the day it has a row: by 2026-12-29 the
+   audits had never opened 48 of the menu's 109 pages, Salik, fines, the income
+   statement and the cash desk among them, because nobody had added them here. */
+const opened = new Set(LISTED.map((r) => r.split(/[/?]/)[0]));
+export const ROUTES = [...LISTED, ...VIEWS.map((v) => v.id).filter((id) => !opened.has(id))];

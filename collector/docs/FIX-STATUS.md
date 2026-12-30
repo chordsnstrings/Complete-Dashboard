@@ -9899,7 +9899,7 @@ cars from it. Lost for good: everything between, because CABMAN gives only each 
 
 ## SALFINE — The Salik and fine files, as they are downloaded (2026-12-29)
 
-**Written and on the branch (PR 112). Not on production. Nobody is charged by it until a person approves.** Tried on the
+**On production since 2026-12-29 18:07Z (PR 112, `3d33120`). Nobody is charged by it until a person approves.** Tried on the
 operator's 35 real files through the app's own routes, on a private copy, in three random orders with the same result:
 10,768 crossings, 10,376 with a sure driver and 392 for a person (AED 1,999.20; 90 of the 392 stop being asked once seven
 drivers who do hotel jobs only are entered as Fixed Salary); 318 fines, of which one press by a second person put 301 on
@@ -10001,7 +10001,7 @@ had paid before his last money, keeps nothing of one named after that run. A per
 
 ## CASHSTOP — Uber cash trips above AED 1,000 held: a to-do for Operations (2026-12-29)
 
-**Written. Not merged, not on production.** The operator, 2026-12-29: "1000 aed total cash trip, it should stop but we don't have
+**On production since 2026-12-29 18:17Z (PR 113, `b0d8968`).** The operator, 2026-12-29: "1000 aed total cash trip, it should stop but we don't have
 access, so let's put a todo list for blocking uber cash trip to the operations when it goes above 1000". Uber has not opened its
 cash block to our apps (COVERAGE), so a person sets it in Uber's portal and says so here. Nothing is ever sent to Uber.
 
@@ -10036,3 +10036,18 @@ with cash in both fleets can be on the page and not in the count. Nobody has suc
 **The whole suite again on the corrected code, 14:52Z:** 648 files, 27,254 assertions, two failing under load and passing twice each
 alone (`side_menu` 91, `sw_desktop` 29). Both read a moment too early, the box before its file was asked for and the cache between
 storing an answer and dropping the oldest; both wait now.
+
+## SWP113 — What the checks after PR 112 and PR 113 found (2026-12-29)
+
+**Written, on the branch of the PR after 113. Not on production.**
+
+| what | where | proof (each taken out and seen to fail) |
+|---|---|---|
+| The audits had never opened 48 of the menu's 109 pages: `routes_list.mjs` was a list kept by hand, so Salik, fines, the Income Statement and the cash desk were walked by nothing. The menu is the list now, 231 addresses | `test/routes_list.mjs` | the count: 48 pages of the menu were on no line before, none is now |
+| "Driver questions" on the desktop: its boxes touched, 0 px apart, on all three of its lists. Found by the longer walk | `api/public/driverquestions.js` | `test/spacing.test.mjs`, which failed on it before and measures 22 px now |
+| Toll refunds in Uber's report, week by week and fleet by fleet, on the Salik page and in `/api/salik` `uber_weeks`. They must be held against the real tolls before a driver is charged one, and until a Salik statement was loaded nothing in the app said what had been read: AED 0 could not be told from "not read" | `api/salik_routes.js`, `api/public/salik.js` | `test/pay_run.test.mjs` section 4 (2 reversions), `test/pay_pages.test.mjs` |
+| A session that ended while a request was being answered went on being answered for up to 30 seconds. The server keeps who is asking for 30 s and drops it when a counter moves; it read the counter AFTER its reads, so what it had read before the end was kept as if read after it. The same held for a role taken away. The counter is read first now | `api/access/middleware.js` `resolveSession` | `test/signin_client.test.mjs` part 6b, which ends the session between the read and the keeping: answered 200 before, 401 now |
+
+**The full run (2026-12-29, 18:36 to 19:26 UTC): 648 files, 27,256 checks, one file failing**, `signin_client_browser` "…and each goes on after it" (5
+requests where 6 were due). It passed three times alone, and was not put down to the busy machine: one of three changes sent just after a session ended was
+answered as if it had not, which is the last row above. After the fix the twenty files on signing in and access pass. The sweep of production: AUDIT.md, last section.

@@ -162,6 +162,13 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     const key = `s:${token}`;
     const hit = cache.get(key);
     if (hit && hit.version === svc.currentAccessVersion() && Date.now() - hit.at < TTL) return hit.value;
+    /* The count BEFORE the reads, not after them. A session ended (or a role
+       taken away) while these reads were running was kept under the count of
+       after the change, so it looked fresh: the person who had just been signed
+       out went on being answered for up to 30 seconds. Seen on 2026-12-29 as one
+       failing check in signin_client_browser on a busy machine. Kept under the
+       older count, the next request reads again. */
+    const version = svc.currentAccessVersion();
     const s = await svc.sessionForToken(db, token);
     let value = null;
     if (s && s.kind === 'browser' && s.user_id) {
@@ -182,7 +189,7 @@ export function accessLayer({ db, log = { info() {}, warn() {}, error() {} }, lo
     } else if (s && s.kind === 'device' && s.device_id) {
       value = await resolveDeviceById(s.device_id, s);
     }
-    cache.set(key, { value, version: svc.currentAccessVersion(), at: Date.now() });
+    cache.set(key, { value, version, at: Date.now() });
     if (cache.size > 5000) cache.delete(cache.keys().next().value);
     return value;
   }

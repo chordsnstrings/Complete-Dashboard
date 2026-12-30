@@ -39,7 +39,7 @@ const keep = (html) => `<div class="dim" data-fx="keep">${html}</div>`;
 
 export async function renderDriverQuestions(root, param) {
   const tab = TABS.some((t) => t.id === param) ? param : 'list';
-  root.innerHTML = ''; root.append(tabBar(TABS, tab, (id) => href('driver-questions', id === 'list' ? null : id))); const host = el('div'); root.append(host);
+  root.innerHTML = ''; root.append(tabBar(TABS, tab, (id) => href('driver-questions', id === 'list' ? null : id))); const host = el('div', 'stack'); root.append(host);
   await (tab === 'page' ? thePage : tab === 'languages' ? theLanguages : theList)(host);
 }
 
