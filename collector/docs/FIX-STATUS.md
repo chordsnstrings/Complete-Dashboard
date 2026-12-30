@@ -10194,3 +10194,21 @@ from abroad to a UAE mobile; one is still rung abroad and has no other number. "
 
 **Found by comparing it with Compliance:** the 90 are the platforms' dates alone. HR's list has a date still
 running for 39 of them, all 26 who drove this month among them, and Compliance, which takes HR first, says 58. Changed the same day: HRFIRST above.
+
+## SWP117 — What the walk after PR 116 and PR 117 found: BUILT 2026-12-30, not deployed
+
+| Found | Cause | Now |
+|---|---|---|
+| A phone that opens the app for the first time draws the page, goes back to nothing, and draws it again. On production the document was asked for twice, the second time 6.7 and 8.7 s in | `m/app.js` reloaded whenever a worker took the page over, the FIRST one included, when every module had just come from the network. The desktop has skipped that since 2026-11-12 | the phone skips it too, and asks for its first screen through the worker instead (`warmShell()`), so it still opens offline after one visit. A deploy still reloads it, once |
+| On More, the chevron stands under the words of every row (113 rows) | four children in a grid of three columns, since the rows got an icon (PR 110) | four columns |
+| An empty group: "Nobody is drove, no fare in this window" | the group's name set after "Nobody is", for cars too | "Drove, no fare: nobody in this window"; "no vehicle" for cars |
+| `bin/live-audit.mjs` named two things that were right | `vehicle_driver_day` judged by 45 min though it is on the full pass; the trend's month compared with its first 28 days | judged by 26 h; the same days on both sides |
+
+What the first one gains is the restart, not a faster load: served the same way and warm, old and new were whole at about the same time (0.8 to 1.8 s).
+
+Proof: `test/sw_desktop.test.mjs` section 6 (four checks in Chromium) and its policy check: the guard, the warming and the takeover's reload taken out one
+at a time each failed their own check. `test/phone_menu.test.mjs` (chevron) and `test/cohorts.test.mjs` (sentence) fail on the old files.
+
+**A test run alone can fail for the mock's sake:** `phone_render.test.mjs` read two empty screens on a mock just started. `mockapi.mjs` stands still for
+about 9 s on the first question about a person, while it builds its data; in the full suite an earlier test has asked. Ask one question first
+(`/api/driver-notes?person=401`), then run it: 8 of 8.

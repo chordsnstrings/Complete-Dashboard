@@ -15,9 +15,9 @@
       the cache is new and the modules running in this tab are not), the page
       reloads once, guarded, exactly as the phone does.
 
-      One refinement, and why: the phone also reloads when the FIRST worker
-      ever claims a page (clients.claim() fires controllerchange on a page no
-      worker was serving). Nothing is stale then — every module that page is
+      One refinement, and why: the phone also reloaded, until 2026-12-30, when
+      the FIRST worker ever claimed a page (clients.claim() fires
+      controllerchange on a page no worker was serving). Nothing is stale then — every module that page is
       running came from the network a moment ago — and on a desktop a reload
       a few seconds after opening the page throws away whatever the reader
       had started (a search typed, a form half filled on #access). So the
@@ -45,10 +45,11 @@
       page of an offline open, whose answers all arrive before this module
       does, painted kept figures with no line (the ARK review, 2026-11-12).
 
-   3. THE FIRST SCREEN GOES INTO THE WORKER'S CACHE ON THE FIRST CLAIM. The
-      phone's reload on the first claim (skipped here, see 1) is ALSO what
-      puts its first screen in the cache: the reloaded page asks for every
-      module through the worker, which keeps each. The phone's modules are
+   3. THE FIRST SCREEN GOES INTO THE WORKER'S CACHE ON THE FIRST CLAIM. A
+      reload on the first claim (the phone's, until 2026-12-30; skipped here,
+      see 1) ALSO puts the first screen in the cache: the reloaded page asks
+      for every module through the worker, which keeps each. The phone calls
+      warmShell() below for it now, as this file does. The phone's modules are
       precached besides (sw.js SHELL_FILES, walked by test/tokens.test.mjs);
       the desktop's are not — app.js and the five modules only it imports
       (verdicts, focus, motion, cohorts, people: 737 KB every phone would

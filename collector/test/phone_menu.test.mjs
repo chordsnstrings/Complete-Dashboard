@@ -187,11 +187,21 @@ console.log('\nevery entry of the menu, opened on a phone');
   await page.goto(`${base}/?ui=phone#more`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.m-deck a.m-row[href]');
   const links = await page.$$eval('.m-menu a.m-row[href]', (as) => as.map((a) => [a.getAttribute('href'), a.querySelector('.k b')?.textContent.trim() || '']));
+  /* The chevron stood on a line of its own under every row: four children in a
+     grid of three columns (2026-12-30). Same line = its middle is inside the
+     words' own box, at the right edge. */
+  const chev = await page.evaluate(() => [...document.querySelectorAll('.m-row.marked')].map((r) => {
+    const k = r.querySelector('.k').getBoundingClientRect(); const c = r.querySelector('.chev').getBoundingClientRect();
+    const mid = c.top + c.height / 2;
+    return { ok: mid > k.top && mid < k.bottom && c.left >= k.right - 1, p: r.dataset.page };
+  }));
   const heads = await page.$$eval('.m-deck .m-sec, .m-deck .m-card > h2, .m-deck summary', (hs) => hs.map((h) => h.textContent.trim()));
   await ctx.close();
   const names = new Map(links.map(([h, t]) => [h.replace(/^#|\?.*$/g, ''), t]));
   const wrong = VIEWS.filter((v) => names.get(v.id) !== v.label).map((v) => `${v.id}: ${names.get(v.id) ?? 'not there'}`);
   check('"More" lists every page of the desktop menu by its own name', !wrong.length, wrong.join('; '));
+  check('…and each row keeps its chevron beside the words, not under them', chev.length > 40 && chev.every((x) => x.ok),
+    `${chev.length} rows, wrong ${chev.filter((x) => !x.ok).slice(0, 3).map((x) => x.p).join(' ')}`);
   const secs = SECTIONS.map((s) => s.id || s.label || s).filter((s) => VIEWS.some((v) => v.sec === s));
   const at = secs.map((s) => heads.findIndex((h) => h.replace(/^\d+\s*/, '').toLowerCase().startsWith(String(s).toLowerCase())));
   check('in the desktop menu\u2019s groups, in its order', at.every((i) => i >= 0) && at.every((x, i) => !i || x > at[i - 1]), `${secs.join(', ')} :: ${heads.join(' | ')}`);

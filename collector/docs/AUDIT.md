@@ -3929,3 +3929,25 @@ addresses waits for the evening.
 | The new addresses (`/api/calls`, `/api/shift-notes`, `/api/cash/taken`, `/api/contacts`, `/api/fleet/roster`, `/api/upkeep/km/trackers`, `/api/to-do`) | all 200. `/api/cars/known` without a plate 400, as meant. To do: 18 items, none failed, 2.3 s |
 | 28 changed pages drawn at 1500 px light, 820 px dark and phone 390 px light | none broken. Named by the pass and looked at: minutes late and "Cannot go out" carry their meaning in words (no sign needed), the tick boxes of Block Uber cash trips read as an empty column, a shade of the heat map in Below target reads as a colour of its own, Access is closed without signing in. Three panels 3 to 4 px too wide at 390 px (`to-do`, `tesla-control`, `settlement`), the kind known since PR 110: gone when the page is opened alone |
 | Figures against the API (`numbers-audit`), the same pages at 390 and 1500 px | no wrong figure. Two named, both false: Tesla control prints days where the answer gives hours, and "In these dates" on a driver changes with the dates, as it says |
+
+## Production sweep after PR 116 and PR 117 — 2026-12-30
+
+Read-only, through `bin/prod-mirror.mjs`, 18:04 to 19:02 UTC (22:04 to 23:02 in Dubai), on `f62e6e7`, in three lanes side by side. Production did not
+restart; `/api/health` answered every 45 s, the slowest in 0.94 s. This is also the walk of every address promised after PR 115. The list is 233 now.
+
+| Pass | Result |
+|---|---|
+| Endpoints (`page-audit`), 7 and 30 days, 1,124 calls | no 5xx. The 122 that answered 400, 401 or 404 need an id the pass does not have, or only take a change |
+| Live invariants (`live-audit`), 1–29 December | 45 hold. The kinds known since PR 107 do not (people 116 against 121 twice, trips 21,006 against 21,037 between two reads, forecast percentages, addresses that need an id). Two more were the check's own fault, corrected in SWP117: `vehicle_driver_day` "209 min late" is on the nightly pass by design, and December's trend was compared with the 1st to the 28th only. Over the same days: 22,325 and 22,325 |
+| Every page drawn at 1500 px light, 820 px dark and phone 390 px light, 233 addresses each | none broken. Pages still loading at their turn were opened again alone: each filled in, in 3 to 21 s, `month-close` (11 to 15 s) and a driver (6 to 9 s, once 21 s) the slowest |
+| Figures against the API (`numbers-audit`), 233 addresses at 1500 and 390 px | no wrong figure. Named and false: Tesla control and Document expiry (known); Top earners at 390 px was compared with the week before, which it asks for as well; Airport with the whole day's Bolt revenue |
+| Licences | Drivers 58 expired, Compliance 58, the same as after the deploy; Driver economics 20 |
+| Links, 233 addresses | none malformed |
+| Cut lists (`slice-audit`) | 15, one named, known: "Who is holding cash" |
+
+**New, and corrected in SWP117:** the phone drew every first visit twice; the chevron of each row of More stood on a line of its own; an empty group read
+"Nobody is drove, no fare in this window". **Known and left:** a panel 3 to 4 px too wide at 390 px, on 31 pages; "Unauthorized", "Expired" and minutes
+late carry their meaning in words, not in a sign.
+
+**Not covered, and why:** a hotel's own page (`property/…`) has no address with data to open. No booking held names its hotel (COVERAGE: the channel
+stopped sending it), so the walk opens the mock's id and gets a rightful 404. The same holds for a handover, a hotel invoice and a garage visit: none is recorded yet.

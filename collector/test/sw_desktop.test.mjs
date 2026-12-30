@@ -59,6 +59,14 @@
       checks → "none of the earlier reader's answers is kept in the next
       reader's cache" fails.
 
+   6. THE PHONE KEEPS THE SAME THREE (2026-12-30). Its shell reloaded on the
+      first claim too, so everybody's first visit drew twice (production: its
+      document asked for again 6.7 and 8.7 s in). Taking `if (!controlled)`
+      out of m/app.js fails "the first worker to claim the phone does not
+      reload it"; taking out warmShell() fails "…asked for through the worker
+      instead"; `return;` before the takeover's reload fails "a NEW worker
+      taking over reloads the phone, once".
+
    Synthetic data only (mockapi.mjs and generated JSON). */
 import { readFileSync } from 'node:fs';
 import express from 'express';
@@ -79,7 +87,10 @@ const appJs = strip(read('app.js'));
 check('both register /sw.js at scope "/"', /register\('\/sw\.js', \{ scope: '\/' \}\)/.test(phone)
   && /register\('\/sw\.js', \{ scope: '\/' \}\)/.test(desk));
 check('both wait for the page to load first', /addEventListener\('load'/.test(phone) && /addEventListener\('load', go/.test(desk));
-check('both reload once on a takeover, guarded', /controllerchange[\s\S]{0,120}reloading[\s\S]{0,80}location\.reload\(\)/.test(phone)
+check('neither reloads on the first claim; both warm the cache instead',
+  /if \(!controlled\) \{\s*controlled = true;\s*import\('\.\.\/swreg\.js'\)\.then\(\(m\) => m\.warmShell\(window\)\)[\s\S]{0,60}return;/.test(phone)
+  && /if \(!controlled\) \{ controlled = true; warmShell\(win\); return; \}/.test(desk));
+check('both reload once on a takeover, guarded', /controllerchange[\s\S]{0,300}if \(reloading\)[\s\S]{0,120}location\.reload\(\)/.test(phone)
   && /controllerchange[\s\S]{0,240}reloading[\s\S]{0,120}location\.reload\(\)/.test(desk));
 check('the desktop shell registers it, after the first render is under way, without a first-screen import',
   /import\('\.\/swreg\.js'\)\.then\(\(m\) => m\.registerWorker\(\{ held: swHeld \}\)\)/.test(appJs) && !/^import[^;]*swreg/m.test(appJs));
@@ -348,6 +359,47 @@ try {
   });
   check('…standing on the page’s own gutter, not on the window’s edge', box && box.line === box.page, JSON.stringify(box));
   await ctx2.close();
+
+  /* ── 6 · the phone's own shell, the same three rules ── (a fresh profile) */
+  console.log('\n6 · the phone: no reload on a first visit, one on a deploy, and it opens offline after one visit');
+  const ctx3 = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'allow',
+    timezoneId: 'Asia/Dubai', colorScheme: 'light', reducedMotion: 'reduce' });
+  const p3 = await ctx3.newPage();
+  p3.on('pageerror', (e) => errors.push(`phone: ${String(e.message).slice(0, 200)}`));
+  let loads3 = 0;
+  p3.on('load', () => { loads3 += 1; });
+  await p3.goto(`${base}/?ui=phone#people`, { waitUntil: 'load' });
+  await p3.evaluate(() => { window.__mark = 'first'; });
+  await p3.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 20000 });
+  await p3.waitForTimeout(2500);
+  const first3 = await p3.evaluate(() => ({ mark: window.__mark ?? null, text: document.body.innerText.trim().length }));
+  check('6 · the first worker to claim the phone does not reload it', loads3 === 1 && first3.mark === 'first' && first3.text > 100,
+    `loads ${loads3} ${JSON.stringify(first3)}`);
+  const SHELL3 = `fleet-${build}-shell`;
+  const kept3 = await p3.evaluate(async (name) => {
+    const has = async () => { const c = await caches.open(name); return !!(await c.match('/m/app.js')) && !!(await c.match('/swreg.js')); };
+    for (let i = 0; i < 100; i++) { if (await has()) return true; await new Promise((r) => setTimeout(r, 150)); }
+    return false;
+  }, SHELL3);
+  check('6 · …and what its first screen loaded is asked for through the worker instead', kept3);
+  down = true;
+  await p3.reload({ waitUntil: 'load' });
+  await p3.waitForTimeout(3000);
+  const off3 = await p3.evaluate(() => ({ tabs: document.querySelectorAll('nav button, nav a').length, text: document.body.innerText.trim().length }));
+  check('6 · after ONE visit the phone opens offline: its tabs are drawn, not a blank page', off3.tabs >= 4 && off3.text > 40, JSON.stringify(off3));
+  down = false;
+  await p3.reload({ waitUntil: 'load' });
+  await p3.waitForTimeout(1200);
+  const before3 = loads3;
+  await p3.evaluate(() => { window.__mark = 'old'; });
+  build = '0a0b0c0d0e0f';
+  const again3 = p3.waitForEvent('load', { timeout: 30000 }).then(() => true, () => false);
+  await p3.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update()));
+  const did3 = await again3;
+  await p3.waitForTimeout(2500);
+  check('6 · a NEW worker taking over reloads the phone, once', did3 && loads3 === before3 + 1
+    && await p3.evaluate(() => (window.__mark ?? null) === null), `reloaded ${did3}, loads ${loads3 - before3}`);
+  await ctx3.close();
 } catch (e) {
   fail++; console.log(`  ✗ the browser half threw: ${e.stack || e}`);
 }

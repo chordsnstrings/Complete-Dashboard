@@ -555,9 +555,26 @@ if ('serviceWorker' in navigator) {
 
      Guarded, because controllerchange fires again for the worker that the
      reload itself brings up, and an unguarded reload here is a boot loop on
-     the one screen a reader cannot escape. */
+     the one screen a reader cannot escape.
+
+     NOT ON THE FIRST CLAIM (2026-12-30). A phone that has never opened the
+     app has no worker; the first one claims the page a few seconds after it
+     drew, and that fired the same reload with nothing stale to replace: every
+     module had just come from the network. On production every first visit
+     asked for its document again, 6.7 and 8.7 s in, and drew the page twice:
+     Overview went back to nothing at 11 s and was whole at 23. The desktop
+     has skipped it since 2026-11-12 (swreg.js, 1); this shell kept the old
+     behaviour, written down there as known and never timed. What the reload
+     also did, putting the first screen in the worker's cache for an offline
+     open, warmShell() does without throwing the page away. */
+  let controlled = Boolean(navigator.serviceWorker.controller);
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!controlled) {
+      controlled = true;
+      import('../swreg.js').then((m) => m.warmShell(window)).catch(() => { /* kept on the next visit instead */ });
+      return;
+    }
     if (reloading) return;
     reloading = true;
     /* The same rule: the new version waits until the form is saved or left. */
