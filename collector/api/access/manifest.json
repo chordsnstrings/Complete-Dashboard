@@ -1730,11 +1730,20 @@
    "COND",
    "DOC",
    "EARN",
+   "HR",
    "ID",
    "VEH"
   ],
   "grain": "list",
   "fields": [
+   {
+    "class": "HR",
+    "paths": [
+     "rows[].compliance[].licence_expires",
+     "rows[].compliance[].licence_days_left",
+     "rows[].compliance[].licence_source"
+    ]
+   },
    {
     "class": "EARN",
     "paths": [
@@ -1747,7 +1756,8 @@
     "class": "DOC",
     "paths": [
      "rows[].compliance[].licence_expires",
-     "rows[].compliance[].licence_days_left"
+     "rows[].compliance[].licence_days_left",
+     "rows[].compliance[].licence_source"
     ]
    },
    {
@@ -3826,11 +3836,21 @@
    "COND",
    "DOC",
    "EARN",
+   "HR",
    "ID",
    "VEH"
   ],
   "grain": "list",
   "fields": [
+   {
+    "class": "HR",
+    "paths": [
+     "[].licence_expires",
+     "[].licence_days_left",
+     "[].licence_placeholder",
+     "[].licence_source"
+    ]
+   },
    {
     "class": "EARN",
     "paths": [
@@ -3882,6 +3902,7 @@
      "[].licence_expires",
      "[].licence_days_left",
      "[].licence_placeholder",
+     "[].licence_source",
      "[].platform_compliance"
     ]
    },
@@ -4245,6 +4266,7 @@
    "COND",
    "DOC",
    "EARN",
+   "HR",
    "ID",
    "REV",
    "SYS",
@@ -4252,6 +4274,13 @@
   ],
   "grain": "list",
   "fields": [
+   {
+    "class": "HR",
+    "paths": [
+     "rows[].licence_expires",
+     "rows[].licence_days_left"
+    ]
+   },
    {
     "class": "EARN",
     "paths": [

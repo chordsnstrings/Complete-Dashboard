@@ -186,7 +186,7 @@ function memberCard(host, kind, row, detail) {
       said.push('compliance');
       facts.push({ label: 'Licence', value: lic.licence_days_left == null ? dayStr(lic.licence_expires)
         : `${fmt(lic.licence_days_left)} d`,
-      sub: `${sourceLabel(lic.platform)} · ${dayStr(lic.licence_expires)}`,
+      sub: `${lic.licence_source === 'hr' ? 'HR' : lic.licence_source === 'typed' ? 'typed here' : sourceLabel(lic.platform)} · ${dayStr(lic.licence_expires)}`,
       tone: lic.licence_days_left < 0 ? 'critical' : lic.licence_days_left < 30 ? 'warn' : 'good' });
     }
     if ((d.cars || []).length) {

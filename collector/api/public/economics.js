@@ -32,6 +32,7 @@ import { chargingOn, otherCostLines, chargingNote, carCostsElsewhere } from './c
 import { q, href, state, currentGen, alive, windowLabel } from './data.js';
 /* In pagemeta.js: the header names the tab before this module has loaded. */
 import { UNIT_TABS } from './pagemeta.js';
+import { hides } from './access.js';
 
 /* A row's band is read from money; a role that is not shown that money gets
    the band withheld too, and the cell says so. */
@@ -665,8 +666,8 @@ async function driversTab(root) {
       : absent('no custody row places this driver in a car in these dates')) },
     { label: 'Driving alerts per 100 km', key: 'alerts_per_100km', num: true, sortVal: (r) => alertRateFigure(r).value, render: alertCell },
     { label: 'Licence valid for', key: 'licence_days_left', num: true,
-      absent: 'most of these drivers have no licence expiry on file — it comes from the platform that signed them up, and the platforms report it for a minority',
-      render: (r) => (r.licence_days_left == null ? absent('no licence expiry on file')
+      absent: 'most of these drivers have no licence expiry on file: it comes from HR’s list, then from the platforms, and those report it for a minority',
+      render: (r) => (hides('DOC', 'HR') ? WITHHELD_CELL : r.licence_days_left == null ? absent('no licence expiry on file')
         : pill(r.licence_days_left < 0 ? 'Expired' : countOf(r.licence_days_left, 'day'), r.licence_days_left < 0 ? 'bad' : r.licence_days_left < 30 ? 'warn' : 'ok')) },
     { label: 'State', key: 'band', render: bandCell(PBAND) },
   ];

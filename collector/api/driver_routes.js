@@ -56,7 +56,7 @@ import { companyRecords, isCompanyRow } from './company_records.js';
 import { IDENTITY_DOCS, stripIdentity, withheldNote, withPhotos, photoHref } from './redact.js';
 /* The one read in the product that selects an HR document number — see the
    profile route below and api/hr_roster.js. */
-import { hrForProfile, hrQueue } from './hr_roster.js';
+import { hrForProfile, hrQueue, licenceDays, licenceOf } from './hr_roster.js';
 /* The ninety identities the register applies, id to id — see api/identity_map.js
    for the measurement behind each and why this is a LIST and not a rule. The
    stored person_key already carries them (sql/schema_v53.sql generates it from
@@ -1039,7 +1039,13 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
   /* The company's own accounts are on the platforms' lists and are not drivers
      (api/company_records.js); Platforms and drivers leaves out the same ones. */
   const company = await companyRecords(q).catch(() => null);
+  /* HR'S DATE FIRST, then a platform's ("Use HR dates first", the operator,
+     2026-12-30; Papers due since 2026-09-23). Drivers read the platforms alone and
+     said 90 licences had expired where Papers due said 58; for 39 of the 90, all 26
+     who drove that month among them, HR's list had a date still running. */
+  const known = await licenceDays(q);
   return [...byName.values()].filter((p) => !isCompanyRow(company, p)).map((p) => {
+    Object.assign(p, licenceOf(known, p.ids) || { licence_source: p.licence_days_left == null || p.licence_placeholder ? null : 'platform' });
     /* One unstatable account makes the person's grain unstatable. Resolved
        here rather than in the fold so the flag cannot survive into the
        payload as a private field somebody starts reading. */
