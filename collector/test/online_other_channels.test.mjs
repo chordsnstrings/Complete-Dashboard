@@ -174,8 +174,10 @@ check('and "drove" counts every channel, not only Uber',
   /* The menu has a file of its own since 2026-12-25, read by both shells. */
   const app = readFileSync('api/public/menu.js', 'utf8');
   const sub = (app.match(/id: 'online-time'[^}]*?sub: '([^']+)'/) || [])[1] || '';
-  check('the view description says the page reads more than Uber',
-    /Where Uber has no online time, a booking before it counts/.test(sub), sub);
+  /* Since 2026-12-30 the page opens on who is late against their own start, and
+     "seen" is any sign of work: the claim names no platform at all. */
+  check('the view description claims no more than the page reads: not seen, not "not online on Uber"',
+    /has not been seen/.test(sub) && !/Uber/.test(sub), sub);
 }
 
 /* ── the grey caption must add up to the grey figure ─────────────────────

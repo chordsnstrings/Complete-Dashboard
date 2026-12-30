@@ -142,10 +142,10 @@ const find = (o, re) => (o.view.match(re) || [''])[0];
 {
   const d = await mock('/api/online-time?start=06:00');
   const rows = d.rows.map((r) => ({ ...r, late: false, minutes_late: null }));
-  const o = await open('online-time', { '/api/online-time': { ...d, rows, totals: { ...d.totals, late: 0 } } });
+  const o = await open('online-time/all', { '/api/online-time': { ...d, rows, totals: { ...d.totals, late: 0 } } });
   /* out: the line, and the title "Call list" */
   check('nobody late: nobody to call, and the list is every driver', /Every driver on this day/.test(o.panels['ot-list']) && /Nobody to call: no driver is known to have come online after/.test(o.panels['ot-list']), J([d.totals, o.panels['ot-list'].slice(-400)]));
-  const late = await open('online-time', { '/api/online-time': { ...d, rows: rows.map((r, i) => (i ? r : { ...r, late: true, minutes_late: 45 })), totals: { ...d.totals, late: 1 } } });
+  const late = await open('online-time/all', { '/api/online-time': { ...d, rows: rows.map((r, i) => (i ? r : { ...r, late: true, minutes_late: 45 })), totals: { ...d.totals, late: 1 } } });
   check('somebody late: the line is not there', !/Nobody to call/.test(late.view));
 
   const mix = await mock('/api/settlement/mix?platform=hotel');

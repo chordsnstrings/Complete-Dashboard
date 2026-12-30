@@ -150,7 +150,7 @@ export const VIEWS = [
   { id: 'driver-notes', label: 'Warnings and notes', ic: 'notebook-pen', sec: 'Drivers', sub: 'What was said or written to a driver, when, why, and by whom', at: ['drivernotes.js', 'renderDriverNotes'] },
   { id: 'driver-questions', label: 'Drivers’ questions', ic: 'message-circle-question-mark', sec: 'Drivers', sub: 'What drivers say is wrong with their pay, who answers, and the page they ask it on', at: ['driverquestions.js', 'renderDriverQuestions'] },
   { id: 'online-hours', label: 'Online Hours', ic: 'clock', sec: 'Drivers', sub: 'Uber accounts online in each hour of a day. Uber keeps 31 days; FleetMirror keeps every day since 28 Jul 2026.', at: ['onlinehours.js', 'renderOnlineHours'] },
-  { id: 'online-time', label: 'Late starts', ic: 'alarm-clock', sec: 'Drivers', sub: 'Who came online on Uber after the start time you set. Where Uber has no online time, a booking before it counts as on time.', at: ['onlinetime.js', 'renderOnlineTime'] },
+  { id: 'online-time', label: 'Late starts', ic: 'alarm-clock', sec: 'Drivers', sub: 'Who is past their own start time and has not been seen, with Call. Everybody against one time is one press away.', at: ['onlinetime.js', 'renderOnlineTime'] },
   { id: 'cancellations', label: 'Cancellations', ic: 'ban', sec: 'Drivers', sub: 'Every driver with a cancelled booking, and whether they or the rider called it off', at: ['cancellations.js', 'renderCancellations'] },
   /* Because the fold is now partly a RULE, and a rule that joins two humans
      has to be readable by the person who knows them. Under People rather than

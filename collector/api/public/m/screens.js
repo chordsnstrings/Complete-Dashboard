@@ -46,6 +46,7 @@ import { targetHoursLive, hourChart, REFRESH_MS } from '../targetpage.js';
    colour. Imported rather than retyped — see the comment on GREY there. */
 import { excelButton } from '../listexcel.js';
 import { GREY, startWords, onlineWords, probableCar, notCheckedLine, feedLine, startGroups, beforeStart } from '../onlinetime.js';
+import { EVERYBODY, readLate, lateClaim, drawLate, lateRest, keepLate, ownStart } from '../lateown.js';
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay, spanWords as lpSpan, pts as lpPts } from '../lowperf.js';
 import { reach } from '../reach.js';
 import { focusSwitch } from './focus-m.js';
@@ -2404,7 +2405,27 @@ function callListGlance(body, statement, d, judged) {
   if (d.feed?.note) body.append(el('p', 'm-cap', esc(feedLine(d))));
 }
 
+/* WHO IS LATE BY THEIR OWN START (OPS, 2026-12-30), and the screen this opens
+   on. The list, its order and its words are the desktop page's (../lateown.js).
+   Everybody against one start time is the second press, as it was. */
+async function lateStarts(deck, ctx) {
+  const top = el('div'); const body = el('div', 'm-stack'); const rest = el('div', 'lo-rest'); deck.append(top, body, rest);
+  const { card: c, body: list } = card('Who to call', 'By each driver\u2019s own start time today'); skeleton(top, 1);
+  const say = (d) => { top.innerHTML = ''; lede(top, lateClaim(d)); };
+  list.addEventListener('late-changed', (e) => say(e.detail));
+  const draw = async () => {
+    let d; try { d = await readLate(); } catch (e) { if (ctx.alive() && !list.querySelector('.lo')) { top.innerHTML = ''; failed(top, e); } return; }
+    if (!ctx.alive() || list.querySelector('.rc-pane')) return;
+    if (!c.isConnected) body.append(c); say(d); drawLate(list, d); c.hidden = d.rows != null && !d.rows.length && !(d.not_coming || []).length; lateRest(rest, d);
+    rest.append(el('p', 'm-cap', `Read at ${timeStr(d.now)}. The page reads it again every two minutes.`));
+  };
+  await draw(); if (ctx.alive()) keepLate(deck, draw);
+}
+
 async function onlineTime(deck, ctx) {
+  seg(deck, [{ id: 'own', label: 'Late and not seen' }, { id: 'one-time', label: 'Everybody' }], ctx.param === EVERYBODY ? 'one-time' : 'own',
+    (id) => { location.hash = href('online-time', id === 'own' ? null : EVERYBODY); });
+  if (ctx.param !== EVERYBODY) return lateStarts(deck, ctx);
   /* The same localStorage key the desktop page writes. One reader, one
      standard for when the fleet starts — a phone that kept its own copy would
      colour the same morning two different ways depending which screen it was
@@ -2563,8 +2584,8 @@ async function onlineTime(deck, ctx) {
       'Tap a row to call. Where there is no time, the reason is shown.');
     excelButton(body, { list: 'late-starts', said: `${dayStr(`${d.day}T12:00:00`)}, expected start ${d.expected_start || 'not set'}`,
       sheets: () => [{ name: only === 'late' ? 'Call list' : only === 'grey' ? 'Not judged' : 'Everyone',
-        cols: ['Driver', 'Phone', 'Came online', judged ? `After ${d.expected_start}` : 'After the start', 'First booking', 'Car'].map((label) => ({ label, kind: 'text' })),
-        rows: shown.map((r) => [r.name || r.driver_ext_id || '', r.phone || '', onlineWords(r), r.late ? startWords(r) : '', r.worked_first_local || r.first_trip_local || '', r.plate || '']) }] });
+        cols: ['Driver', 'Phone', 'Came online', judged ? `After ${d.expected_start}` : 'After the start', 'First booking', 'Car', 'Own start'].map((label) => ({ label, kind: 'text' })),
+        rows: shown.map((r) => [r.name || r.driver_ext_id || '', r.phone || '', onlineWords(r), r.late ? startWords(r) : '', r.worked_first_local || r.first_trip_local || '', r.plate || '', r.own_start ? ownStart(r.own_start, r.own_basis) : '']) }] });
     body.append(c);
     rows(cb, shown.map((r) => {
       const grey = r.late == null;
@@ -2582,7 +2603,7 @@ async function onlineTime(deck, ctx) {
         /* Car, place and first trip — the three things the caller is asked
            next. The reason sentence comes last and only when there is one,
            so a normal row stays one line. */
-        sub: [car, where, first ? `first booking ${first}${r.worked_first_local ? ` ${sourceLabel(r.worked_first_platform)}` : ''}` : null]
+        sub: [r.own_start ? ownStart(r.own_start, r.own_basis) : null, car, where, first ? `first booking ${first}${r.worked_first_local ? ` ${sourceLabel(r.worked_first_platform)}` : ''}` : null]
           .filter(Boolean).join(' · ') || 'nothing else known about this day',
         value: onlineWords(r),
         tone: grey ? null : (r.late ? 'bad' : null),

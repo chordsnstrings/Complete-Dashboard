@@ -772,7 +772,7 @@ console.log('\n6 · no sideways scroll at 390px');
    '/ "warning: "' from [data-fx="flag"], and these fail. */
 {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
-  const seen = await Promise.all(['drivers', 'trips', 'low-performers', 'online-hours', 'online-time', 'playbook', 'ledger', 'cash'].map(async (r) => {
+  const seen = await Promise.all(['drivers', 'trips', 'low-performers', 'online-hours', 'online-time/all', 'playbook', 'ledger', 'cash'].map(async (r) => {
     const page = await ctx.newPage();
     await page.goto(`${base}/?ui=desktop#${r}`, { waitUntil: 'load' });
     await page.waitForFunction(() => document.querySelectorAll('#view .panel').length > 0 && !document.querySelector('#view .skel'), null, { timeout: 20000 }).catch(() => {});

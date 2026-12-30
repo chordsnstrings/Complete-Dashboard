@@ -45,7 +45,7 @@ const ROUTES = [
   'drivers', 'driver/drv-0', 'driver/drv-0/activity', 'driver/drv-0/day?on=2026-09-20',
   'driver/drv-0/territory', 'driver/drv-0/earnings', 'driver/drv-0/quality', 'driver/drv-0/record',
   'driver/U-TARIQ/money', 'driver/drv-0/trips', 'driver/drv-0/unauthorized',
-  'online-time', 'performer/drv-0', 'cohort/unit-licence-due', 'cohort/roster-blocked',
+  'online-time', 'online-time/all', 'performer/drv-0', 'cohort/unit-licence-due', 'cohort/roster-blocked',
   'cancellations', 'roster', 'roster/pipeline', 'roster/idle', 'roster/blocked',
   'top-performers', 'low-performers',
   // Fleet and Sources

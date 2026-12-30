@@ -341,6 +341,9 @@ function nameThePage(detail) {
     /* A tab with a menu entry of its own (#settlement/cash) is titled by it. */
     const tab = (SUB_PAGES[v.id] || []).find((x) => x.param === state.param);
     $('#viewTitle').textContent = tab?.label || v.label; $('#viewSub').textContent = tab?.sub || v.sub;
+    /* Late starts opens on who is late by their own start (lateown.js); what the
+       menu says of it is its second half, everybody against one time. */
+    if (v.id === 'online-time' && state.param !== 'all') $('#viewSub').textContent = 'Who is past their own start time and has not been seen today, and what came of the call.';
     crumb.style.display = 'none';
   }
   /* Which controls this view actually offers.
@@ -676,7 +679,7 @@ V.demand = async (root) => (await page('demand')).renderDemand(root);
 
 /* Subscripted, because the id carries a hyphen and V.online-time is not a
    property access. bin/page-audit.mjs matches both forms. */
-V['online-time'] = async (root) => (await page('online-time')).renderOnlineTime(root);
+V['online-time'] = async (root) => (await page('online-time')).renderOnlineTime(root, state.param);
 /* Uber drivers online by hour (2026-10-14): the day is in the address,
    #online-hours/2026-10-01, so a day can be sent to somebody. */
 V['online-hours'] = async (root) => (await page('online-hours')).renderOnlineHours(root, state.param);

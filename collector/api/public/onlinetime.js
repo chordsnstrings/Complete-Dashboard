@@ -21,12 +21,17 @@
    be systematically too kind, and a page that quietly did that would send
    nobody the calls it is for.
 
-   NOT "LATE" (side stage, 2026-12-25). One start time is applied to everybody,
-   because no driver's own shift start is recorded anywhere: on 24 Dec a driver
-   who began an afternoon shift at 18:31 read "+751 min late ▲ worse", which is
-   an accusation the data cannot support. The page now says what it knows —
-   who came online after the time you set, and how long after — and never calls
-   it late. Every group is one line of one table that adds up to the number of
+   TWO PAGES UNDER ONE NAME (OPS, 2026-12-30). #online-time opens on who is late
+   against THEIR OWN start and has not been seen (lateown.js, decided in
+   api/late_own.js): the planned shift, or the driver's usual start. All that is
+   described here is #online-time/all, one press away: everybody, against the
+   one time the reader sets, and the Excel file.
+
+   NOT "LATE" (side stage, 2026-12-25). There one start time is applied to
+   everybody: on 24 Dec a driver who began an afternoon shift at 18:31 read
+   "+751 min late ▲ worse", which is an accusation one time for all cannot
+   support. That page says what it knows, who came online after the time you set
+   and how long after, and never calls it late. Every group is one line of one table that adds up to the number of
    drivers with an Uber account, because "77 cannot be judged" was three groups
    in one figure and the four tiles counted three different sets of people. */
 import { el, esc, panel, loading, tableFrom, entity, sourceLabel, timeStr, verdict, foldRows, countOf, plural,
@@ -34,9 +39,10 @@ import { el, esc, panel, loading, tableFrom, entity, sourceLabel, timeStr, verdi
 import { dubaiDay } from './tz.js';
 import { empty, fmt, hbars } from './charts.js';
 import { CHANNEL_ORDER } from './tokens.js';
-import { api, qAll } from './data.js';
+import { api, qAll, href } from './data.js';
 import { excelButton } from './listexcel.js';
 import { hides } from './access.js';
+import { EVERYBODY, readLate, lateClaim, drawLate, lateRest, keepLate, ownStart } from './lateown.js';
 /* ./history.js is NOT imported here statically, on purpose. m/screens.js
    imports this module (for GREY), so everything it imports statically is on
    the phone's offline path and must be in sw.js's SHELL_FILES
@@ -124,8 +130,28 @@ export const notCheckedLine = (d) => notChecked(d)?.join(' ') ?? null;
 /** When Uber's record was last read. */
 export const feedLine = (d) => `${d.feed?.note || ''}${d.feed?.last_run_at ? ` It was last read at ${timeStr(d.feed.last_run_at)}.` : ''}`.trim();
 
-export async function renderOnlineTime(root) {
+/** The two pages, one press apart. */
+const twoPages = (root, on) => root.append(el('div', 'tabs', [['', 'Late and not seen'], [EVERYBODY, 'Everybody, by one start time']]
+  .map(([id, label]) => `<a href="${href('online-time', id)}"${on === id ? ' class="on" aria-current="page"' : ''}>${label}</a>`).join('')));
+
+async function renderLate(root) {
+  const top = el('div', 'lo-top'); const { panel: box, body } = panel('Who to call', 'By each driver\u2019s own start time today', 'ot-late'); root.append(top, box);
+  const list = el('div'); const rest = el('div', 'lo-rest'); body.append(list, rest); loading(list);
+  const say = (d) => { top.innerHTML = ''; verdict(top, lateClaim(d)); };
+  list.addEventListener('late-changed', (e) => say(e.detail));
+  const draw = async () => {
+    let d; try { d = await readLate(); } catch { if (!root.isConnected || list.querySelector('.lo')) return; list.innerHTML = ''; empty(list, 'The list could not be loaded.'); return; }
+    if (!list.isConnected || list.querySelector('.rc-pane')) return;
+    say(d); drawLate(list, d); lateRest(rest, d); box.hidden = false;
+    rest.append(el('p', 'cap', `Read at ${timeStr(d.now)}. The page reads it again every two minutes.`));
+  };
+  await draw(); keepLate(list, draw);
+}
+
+export async function renderOnlineTime(root, param = '') {
   root.innerHTML = '';
+  twoPages(root, param === EVERYBODY ? EVERYBODY : '');
+  if (param !== EVERYBODY) return renderLate(root);
   let day = dubaiDay();
   let start = readStart();
 
@@ -137,7 +163,7 @@ export async function renderOnlineTime(root) {
      cell a worded gap instead of a pink pill; two new sections from the same
      rows; a † band. Everything is redrawn with the rest on every change. */
   const AKB = glanceBand(root, null);
-  const head = panel('Day and start time', 'One start time for every driver: their own shift times are not recorded.');
+  const head = panel('Day and start time', 'Everybody is held against this one time. Their own start time is in the list.');
   root.append(head.panel);
 
   const controls = el('div', 'btnrow');
@@ -366,6 +392,10 @@ export async function renderOnlineTime(root) {
       { label: 'Came online', key: 'online_minute', num: true,
         render: (r) => (r.online_local ? `<span title="${esc(r.online_why)}">${esc(r.online_local)}</span>`
           : `<span class="tag dim" title="${esc(r.online_why)}">${esc(onlineWords(r))}</span>`) },
+      /* Their own start that day, planned or usual, beside the one time everybody
+         is held against here. */
+      { label: 'Own start', key: 'own_start', num: true, absent: 'A blank here is a driver with no shift on the plan and no usual start.',
+        render: (r) => (r.own_start ? esc(ownStart(r.own_start, r.own_basis)) : `<span class="ent-off" title="${esc(r.own_start_why || 'no start time known')}">not known</span>`) },
       /* How long after, in hours, in red text and in words. No arrow and no
          "late": see the head of this file. */
       { label: judged ? `After ${d.expected_start}` : 'After the start', key: 'minutes_late', num: true,
@@ -538,7 +568,7 @@ function otAbsence(host, d, root) {
     { label: 'Online since the last check', fig: null, none: 'Not yet seen',
       why: d.feed?.last_run_at ? `Uber was last read at ${timeStr(d.feed.last_run_at)}. Anyone online since is not here yet.`
         : 'Uber has not been read for this day yet.' },
-    { label: 'Each driver\u2019s own shift start', fig: null, none: 'Not recorded', why: 'No rota is kept, so one time is used for everyone.' },
+    { label: 'A start time of their own', fig: d.own?.unknown ? `${countOf(d.own.unknown, 'driver')} without` : null, none: 'Not known for everybody', why: 'No shift on the plan and no usual start to go by. This page holds everybody against one time.' },
     { label: 'Online times on the other channels', fig: t.worked_elsewhere ? countOf(t.worked_elsewhere, 'driver') : null, none: 'Not collected',
       why: 'Only Uber\u2019s online times are collected here.' },
     { label: 'Why a driver started later', fig: null, none: 'Not recorded', why: 'Traffic, a handover and a late shift look the same here.' },

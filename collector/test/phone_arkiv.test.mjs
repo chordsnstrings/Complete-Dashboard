@@ -1174,11 +1174,13 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   const tileOf = (pg) => pg.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.m-stat')]
     .map((x) => [x.querySelector('.l').textContent, { v: x.querySelector('.n').textContent, s: x.querySelector('.s')?.textContent || null }])));
   const p = await phonePage(browser, { skin: 'arkiv', fixture });
-  await p.open('online-time');
+  await p.open('online-time/all');
   const o = await outline(p.page);
   const tl = await tileOf(p);
-  check('the pickers and the filter stay first; then 00, the statement, the tiles',
-    o.filter((x) => x !== 'ak-applies')[0] === 'div' && o.includes('m-stack'), o.join(' → '));
+  /* The two pages of Late starts are a press apart since 2026-12-30 (OPS), so
+     their switch stands over the pickers. */
+  check('the switch, the pickers and the filter stay first; then 00, the statement, the tiles',
+    o.filter((x) => x !== 'ak-applies').slice(0, 2).join() === 'm-seg,div' && o.includes('m-stack'), o.join(' → '));
   const inBody = await p.page.evaluate(() => [...document.querySelectorAll('.m-deck > div:last-of-type > *')].map((k) => k.className.split(' ')[0]));
   check('…in the call list’s own body: 00, the statement, the tiles, before the list',
     JSON.stringify(inBody.slice(0, 3)) === JSON.stringify(['sechd', 'm-lede', 'm-stats']), inBody.join(' → '));
@@ -1216,7 +1218,7 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
     const rs = d.rows.map((r, i) => (i > 1 ? r : { ...r, name: `Test Driver ${i ? 'Two' : 'One'}`, late: true, judged_by: 'online', online_basis: 'reported',
       online_local: i ? '06:12' : '18:31', online_minute: i ? 372 : 1111, minutes_late: i ? 12 : 751, plate_basis: i ? 'held that day' : 'the car Uber lists for this driver — not a car anybody saw them in on this day' }));
     const l = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, { ...d, rows: rs, totals: { ...t, late: 2 } }) });
-    await l.open('online-time');
+    await l.open('online-time/all');
     const list = await l.page.evaluate(() => [...document.querySelectorAll('.m-deck > div:last-of-type .m-row')].slice(0, 2).map((r) => r.textContent.replace(/\s+/g, ' ')));
     const head = await l.page.evaluate(() => document.querySelector('.m-lede').textContent);
     check('the call list says how long after, in hours and in words, the longest first', /Test Driver One.*18:31.*12 h 31 min after 06:00/.test(list[0]) && /Test Driver Two.*06:12.*12 min after 06:00/.test(list[1])
@@ -1234,7 +1236,7 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   await p.close();
   /* No readable start time: nothing is judged, and the tiles say so. */
   const q2 = await phonePage(browser, { skin: 'arkiv', fixture: withAnswer(key, { ...d, expected_start: null, start_why: 'The start time could not be read.' }) });
-  await q2.open('online-time');
+  await q2.open('online-time/all');
   const u = await tileOf(q2);
   check('with no start time, Started on time is absent WITH the reason, never a zero',
     u['Started on time']?.v === 'no start time to judge against', JSON.stringify(u['Started on time']));
@@ -1244,7 +1246,7 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   const HK = Object.keys(fixture.answers).find((k) => k.startsWith('/api/online/hours?'));
   const oh = ans(HK);
   const ph = await phonePage(browser, { skin: 'arkiv', fixture });
-  await ph.open('online-time');
+  await ph.open('online-time/all');
   const card = await ph.page.evaluate(() => {
     const c = [...document.querySelectorAll('.m-deck section .m-card')].find((x) => x.querySelector('h2')?.textContent === 'Online Hours');
     return c && { spark: !!c.querySelector('svg'), rows: Object.fromEntries([...c.querySelectorAll('.m-row')]
@@ -1259,7 +1261,7 @@ console.log('\n4.15 · Online time: the call list’s 00 from what /api/online-t
   const lostH = { ...fixture, answers: { ...fixture.answers } };
   delete lostH.answers[HK];
   const lh = await phonePage(browser, { skin: 'arkiv', fixture: lostH });
-  await lh.open('online-time');
+  await lh.open('online-time/all');
   check('hours that cannot be fetched say so in their own card',
     await lh.page.evaluate(() => /The hours could not be fetched/.test(document.querySelector('.m-deck section')?.textContent || '')));
   await lh.close();
