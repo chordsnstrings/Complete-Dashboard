@@ -81,11 +81,13 @@ test('the steps come from the history, and the bill only where costs are seen', 
   assert.deepEqual(straight.map((x) => [x.code, x.done]), [['repair', true], ['back', true]]);
 });
 
+/* A day of another year is written with its year. */
+const Y = new Date(Date.now() + 4 * 3600e3).getUTCFullYear() === 2026 ? '' : ' 2026';
 test('the visit in one sentence', () => {
-  assert.equal(visitSays(V()), 'At Garage A since 22 Dec for brakes. Expected back on 26 Dec.');
+  assert.equal(visitSays(V()), `At Garage A since 22 Dec${Y} for brakes. Expected back on 26 Dec${Y}.`);
   assert.match(visitSays(V({ days_late: 2 })), /It is 2 days late\.$/);
   assert.match(visitSays(V({ expected_back: null })), /No date was given for its return\.$/);
-  assert.match(visitSays(V({ garage: null, work_type: 'ac' })), /^At a garage not decided yet since 22 Dec for A\/C and cooling\./);
+  assert.match(visitSays(V({ garage: null, work_type: 'ac' })), /^At a garage not decided yet since 22 Dec(?: 2026)? for A\/C and cooling\./);
   assert.match(visitSays(V({ state: 'back', back_at: '2026-12-24T10:00:00Z', days: 2 })), /^Back on the road since 24 Dec, after 2 days at Garage A/);
   assert.match(visitSays(V({ voided: { at: '2026-12-24T10:00:00Z', by: 'x', reason: 'Wrong car.' } })), /cancelled on 24 Dec: Wrong car\./);
   assert.equal(isOpen(V()), true); assert.equal(isOpen(V({ voided: {} })), false); assert.equal(isOpen(V({ state: 'back' })), false);
@@ -132,8 +134,8 @@ test('Tesla\u2019s own visit fills the form in', () => {
 });
 
 test('a change is said in plain words', () => {
-  assert.equal(eventSays({ what: 'expected_back', was: '2026-12-20', now: '2026-12-23' }), 'Expected back moved: 20 Dec → 23 Dec');
-  assert.equal(eventSays({ what: 'expected_back', was: null, now: '2026-12-23' }), 'Expected back: 23 Dec');
+  assert.equal(eventSays({ what: 'expected_back', was: '2026-12-20', now: '2026-12-23' }), `Expected back moved: 20 Dec${Y} → 23 Dec${Y}`);
+  assert.equal(eventSays({ what: 'expected_back', was: null, now: '2026-12-23' }), `Expected back: 23 Dec${Y}`);
   assert.equal(eventSays({ what: 'state', field: 'state', was: 'waiting', now: 'repair' }), 'Waiting for approval or papers → In repair');
   assert.equal(eventSays({ what: 'edited', field: 'garage_id', was: null, now: '2' }, [{ id: 2, name: 'Garage B' }]), 'Garage: nothing → Garage B');
   const pays = { what: 'edited', field: 'who_pays', was: null, now: null };

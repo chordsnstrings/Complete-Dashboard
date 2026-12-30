@@ -32,7 +32,7 @@ console.log('\n2. on the cars');
 const pg = new PGlite(); await applySchema(pg); const q = (t, p) => pg.query(t, p).then((r) => r.rows);
 await q(`INSERT INTO fleet (id, name) VALUES ('ecosine', 'Ecosine'), ('egari', 'Egari') ON CONFLICT DO NOTHING`);
 const plate = (i) => `T${String(10000 + i)}`; const N = 24; const today = dubaiDay(); const ago = (h) => new Date(Date.now() - h * 36e5).toISOString();
-const month0 = `${today.slice(0, 7)}-01`; const before = new Date(Date.parse(`${month0}T12:00:00Z`) - 864e5).toISOString().slice(0, 10); // the last day of the month before
+const month0 = `${today.slice(0, 7)}-01`; const before = new Date(Math.min(Date.parse(`${month0}T12:00:00Z`) - 864e5, Date.parse(`${today}T12:00:00Z`) - 4 * 864e5)).toISOString().slice(0, 10); // in the month before, and days ago: yesterday's reading is compared with the counter
 for (let i = 1; i <= N; i += 1) await q(`INSERT INTO vehicle_profile (platform, vehicle_ext_id, plate, fleet_id, make, model, year, vin) VALUES ('uber', $1, $2, $3, 'Make', 'Model', 2024, $4)`, [`v${i}`, plate(i), i > 20 ? 'egari' : 'ecosine', `MADEUPVINKM${String(i).padStart(3, '0')}`]);
 const count = (p, source, at, km) => q(`INSERT INTO telemetry_snapshot (source, plate, fleet_id, captured_at, polled_at, odometer) VALUES ($1,$2,'ecosine',$3,now(),$4)`, [source, p, at, km]);
 const real = await mountAll(pg, {}); const base = `http://127.0.0.1:${real.port}`;

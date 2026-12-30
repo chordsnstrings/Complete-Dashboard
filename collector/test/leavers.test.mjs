@@ -25,6 +25,8 @@
    And 2026-12-29: `last` out of payOf(), and `back`
      out of lastMoney()                             section 8, a refund named late */
 process.env.PAY_BY_DRIVER = 'practice';
+/* The driver of these tests left in this month, four days ago. */
+await import('./clock_midmonth.mjs');
 const { buildPractice } = await import('../mock_pay.mjs');
 const { lookupEntry } = await import('../api/access/manifest.js');
 const { ROLE } = await import('../api/public/access_model.js');

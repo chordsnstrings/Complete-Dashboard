@@ -14059,3 +14059,10 @@ last one, when the last day has its first booking. Ask the clock too: `monthPart
 "so far" on the 1st, when no day is whole yet. A suite that builds its data from today sees these days only when it runs on them: GitHub's checks passed at
 19:35 UTC on 30 December and failed at 20:23, over changes that had nothing to do with it (Dubai's day starts at 20:00 UTC). To see such a day early, move the
 test's clock: a small file that replaces `Date`, given to node with `--import` (and in `NODE_OPTIONS` for the whole suite), Postgres in the test included.
+
+The whole suite without the browser was run that way with the clock at 09:00 on 1 January 2027. Ten test files failed there with nothing wrong in the app, and
+would have kept GitHub's checks red: on the 1st `driver_page`, `km_trackers`, `public_api` and `accidents`; the first days of any month `leavers`; all of
+January `leave_service`, `pay_by_hand` and `pay_known` (they pay "last month", and December 2026 is the trial month the app refuses to pay); from January on
+`driver_glance` and `garage_pages` (a day of another year is written with its year). All ten hold on any date now. Two rules for the next one: a test whose
+people left "four days ago" starts with `import './clock_midmonth.mjs'`, and a test that pays December 2026 gives it a rule version of its own, as
+`mock_pay.mjs` does.
