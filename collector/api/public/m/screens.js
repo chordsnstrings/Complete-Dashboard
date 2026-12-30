@@ -23,6 +23,7 @@ import { secHead, absenceBand, UBER_FARE_WHY, swatch, statement } from '../ui.js
 /* A driver's money, from the one reader his own page uses. */
 import { readDriverMoney, splitAbsent, notMeasured } from '../drivermoney.js';
 import { moneyTile } from '../earnglance.js';
+import { takenWords } from '../money_parts.js';
 /* The deposit rules, shared with the desktop form rather than copied. A
    validation living in two bundles is how the phone comes to refuse what the
    desktop accepts — and the person standing next to the car with the cash in
@@ -2954,6 +2955,11 @@ async function deposits(deck, ctx) {
   let [d, held] = await Promise.all([loadPeople(), api('/api/money/cash-held').catch((e) => ({ _err: e }))]);
   if (!ctx.alive()) return;
   deck.innerHTML = '';
+  /* What Operations took and Accounts has not answered, first, as on the desk:
+     the same panel (../cashtaken.js), which draws nothing while nothing waits. */
+  const waits = el('div', 'm-page ct-phone'); deck.append(waits);
+  import('../cashtaken.js').then(({ takenPanel }) => { if (ctx.alive()) takenPanel(waits, { done: async () => { const now = await api('/api/money/cash-held', { method: 'GET' }).catch(() => null); if (now && ctx.alive()) { held = now; drawCollect(); } } }); })
+    .catch((e) => { if (ctx.alive()) waits.append(el('p', 'm-cap', esc(`Cash taken by Operations could not be opened: ${e.message}`))); });
   const people3 = d.ok ? (d.people || []).filter((p) => p.name) : [];
   const holds = () => new Map((held.people || []).map((x) => [String(x.person_id), x]));
   /* Each state line carries a TONE, drawn as ruling 1's dot: warn (hollow), the
@@ -2984,7 +2990,7 @@ async function deposits(deck, ctx) {
       /* A row, drawn as every other row on the phone, and a button: it fills
          in the form below instead of opening a page. */
       const r = row({ title: x.name || 'Name not on file', value: money(x.with_driver),
-        sub: [x.oldest_open_day ? `since ${dayStr(`${x.oldest_open_day}T12:00:00`)}` : null, x.days_held != null ? countOfDays(x.days_held) : null].filter(Boolean).join(' \u00b7 '),
+        sub: [x.oldest_open_day ? `since ${dayStr(`${x.oldest_open_day}T12:00:00`)}` : null, x.days_held != null ? countOfDays(x.days_held) : null, takenWords(x.taken)].filter(Boolean).join(' \u00b7 '),
         note: 'at most' });
       if (!held.at_most) r.querySelector('.v span')?.remove();
       const b = el('button', `${r.className} go m-collect`, r.innerHTML);
@@ -3048,7 +3054,7 @@ async function deposits(deck, ctx) {
   const holdsLine = (p) => {
     const x = p?.person_id == null ? null : holds().get(String(p.person_id));
     if (held._err) return 'What he holds could not be read just now.';
-    return x && x.with_driver > 0 ? `He holds ${held.at_most ? 'at most ' : ''}${money(x.with_driver)}, since ${dayStr(`${x.oldest_open_day}T12:00:00`)}.`
+    return x && x.with_driver > 0 ? `He holds ${held.at_most ? 'at most ' : ''}${money(x.with_driver)}, since ${dayStr(`${x.oldest_open_day}T12:00:00`)}.${x.taken ? ` ${takenWords(x.taken)}.` : ''}`
       : 'No cash fares from the last 30 days are in his hands.';
   };
   function choose(p) {
@@ -3167,7 +3173,9 @@ async function deposits(deck, ctx) {
     sentence.style.display = 'none';
     if (!out.duplicate) { say(out.error, true, true); return; }
     const u = out.duplicate;
-    say(`${chosen?.name || 'This driver'} already has this hand-in: ${aed(u.amount)} on ${dayStr(`${u.on}T12:00:00`)}, saved by ${recorderLabel(String(u.entered_by))}.`, true);
+    /* Operations took it and Accounts has not answered: the server's own sentence. */
+    if (u.waits) say(out.error, true);
+    else say(`${chosen?.name || 'This driver'} already has this hand-in: ${aed(u.amount)} on ${dayStr(`${u.on}T12:00:00`)}, saved by ${recorderLabel(String(u.entered_by))}.`, true);
     twice.hidden = false;
   };
   const paper = el('div', 'm-paper'); state1.after(paper);
@@ -3220,7 +3228,7 @@ async function deposits(deck, ctx) {
     shot = null; sha = null; chosen = null; twice.hidden = true; twiceBox.checked = false;
     chosenLine.style.display = 'none';
     /* The list says what is still to collect, this one taken off it. */
-    const now = await api(`/api/money/cash-held?_=${Date.now()}`).catch(() => null);
+    const now = await api('/api/money/cash-held', { method: 'GET' }).catch(() => null);
     if (now && ctx.alive()) { held = now; drawCollect(); }
   });
 

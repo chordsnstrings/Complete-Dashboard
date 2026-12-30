@@ -286,7 +286,10 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
   const refused = (out) => {
     if (!out.duplicate) { verdict.append(note(out.error, 'bad')); return; }
     const d = out.duplicate;
-    verdict.append(note(`${chosen()?.name || 'This driver'} already has this entry: ${kind.label}, ${aed(d.amount)}, on ${dateStr(d.on)}. `
+    /* Not on the account: Operations took it and Accounts has not answered
+       (api/ledger_ask.js). It is accepted above, not typed a second time. */
+    if (d.waits) verdict.append(note(out.error, 'warn'));
+    else verdict.append(note(`${chosen()?.name || 'This driver'} already has this entry: ${kind.label}, ${aed(d.amount)}, on ${dateStr(d.on)}. `
       + `${recorderLabel(d.entered_by)} saved it on ${dateStr(d.at)}.`, 'warn'));
     const w = el('label', 'depcheck');
     second = el('input', ''); second.type = 'checkbox';

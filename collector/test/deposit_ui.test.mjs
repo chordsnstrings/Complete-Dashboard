@@ -91,9 +91,13 @@ const box = async (page, sel) => page.$eval(sel, (e) => {
 }).catch(() => null);
 
 /* ══ 2. THE DESKTOP SHELL ════════════════════════════════════════════════ */
+/* This file is about the form. What Operations took and Accounts has to accept
+   stands above it with controls of its own (cash_taken_page.test.mjs): here
+   nothing waits, so the first .depform on the page is the form. */
+const noneTaken = (ctx) => ctx.route('**/api/cash/taken*', (r) => r.fulfill({ json: { today: null, signed_in: false, mine: [], mine_waits: null, waiting: [], waiting_count: 0, waiting_total: 0, answered: [], back_days: 14 } }));
 console.log('\nthe desktop form');
 {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } }); await noneTaken(ctx);
   const page = await ctx.newPage();
   await page.goto(`${base}/#deposits`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.depform', { timeout: 15000 });
@@ -172,7 +176,7 @@ console.log('\nthe desktop form');
 /* ══ 3. THE DESKTOP BUNDLE AT PHONE WIDTH — a real surface, not the phone ══ */
 console.log('\nthe same bundle at 390px (a narrow window, a tablet, ?ui=desktop)');
 {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }); await noneTaken(ctx);
   const page = await ctx.newPage();
   await page.goto(`${base}/#deposits`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.depform', { timeout: 15000 });
@@ -211,7 +215,7 @@ console.log('\nthe same bundle at 390px (a narrow window, a tablet, ?ui=desktop)
 /* ══ 4. THE PHONE BUNDLE — the one a phone actually loads ═════════════════ */
 console.log('\nthe phone bundle');
 {
-  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const ctx = await browser.newContext({ ...devices['iPhone 13'] }); await noneTaken(ctx);
   const page = await ctx.newPage();
   await page.goto(`${base}/#deposits`, { waitUntil: 'networkidle' });
   const ui = await page.evaluate(() => document.documentElement.dataset.ui);

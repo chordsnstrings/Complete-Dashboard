@@ -33,7 +33,7 @@ export function mountCashboxMocks(app, { people = [] } = {}) {
 
   app.get('/api/cash/day', (req, r) => {
     const on = String(req.query.day || now); if (on > now) return bad(r, 'That day has not come yet.'); const done = slips.filter((s) => s.on === on);
-    const rows = folk.filter((p) => heldBy(p.id) > 0 || done.some((s) => s.person_id === p.id)).map((p) => ({ person_id: p.id, name: p.name, fleet: holds.get(p.id)?.fleet || null, holds: heldBy(p.id), since: heldBy(p.id) ? holds.get(p.id).since : null, days: heldBy(p.id) ? 3 : null, counted: false, handed_in: r2(done.filter((s) => s.person_id === p.id).reduce((a, s) => a + s.amount, 0)) })).sort((a, b) => a.name.localeCompare(b.name));
+    const rows = folk.filter((p) => heldBy(p.id) > 0 || done.some((s) => s.person_id === p.id)).map((p) => ({ person_id: p.id, name: p.name, fleet: holds.get(p.id)?.fleet || null, holds: heldBy(p.id), since: heldBy(p.id) ? holds.get(p.id).since : null, days: heldBy(p.id) ? 3 : null, counted: false, taken: null, handed_in: r2(done.filter((s) => s.person_id === p.id).reduce((a, s) => a + s.amount, 0)) })).sort((a, b) => a.name.localeCompare(b.name));
     return r.json({ day: on, today: now, holds_day: on, rows, done, holds: r2(rows.reduce((a, x) => a + x.holds, 0)), handed_in: r2(done.reduce((a, s) => a + s.amount, 0)), elsewhere: { count: 0, amount: 0 }, at_most: true, most: MOST_ROWS, closed: null });
   });
   post('/api/cash/day', (b, by, dry, r) => {

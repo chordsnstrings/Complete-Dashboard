@@ -28,14 +28,24 @@
    TWENTY CARS, ONE REASON (audit C14, 2026-12-28). The same reason was typed
    once a car, and the list could not be taken away. So "One reason for many
    cars" ticks them and saves once, a car out of service has an expected day
-   like one in a garage, and the list is a file. */
+   like one in a garage, and the list is a file.
+
+   ONE PRESS (OPS, 2026-12-30). "Say why" opened a form of five fields for an
+   answer that is one word: six presses a car, for 48 cars. So each reason is a
+   button on the car's own row, and on its question above, and pressing it saves:
+   out since the day the car stopped, as the form filled in. "Another reason" asks
+   for the words the server wants, and whoever has not said who they are is asked
+   for their name, once. The form with another first day, a day back or a note is
+   behind "Say more". The row changes where it stands and the list does not jump,
+   so a person works down it; a wrong press is put right with "Change the reason",
+   which corrects what was set the same day (api/garage_routes.js putOut). */
 import { el, esc, panel, note, loading, tableFrom, entity, countOf, dayStr, dtStr, plural, foldChildren, foldRows,
   verdict, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
 import { href } from './data.js';
 import { excelButton } from './listexcel.js';
 import { fleetLabel } from './access.js';
 import { OUT_REASONS, WORK_TYPE, VISIT_STATE, labelOf } from './garage_model.js';
-import { read, mayRecord, whoField, saveLine, input, area, choice, dueHtml, batteryHtml, isOld, today, addDays, seesNames, noName } from './garage_ui.js';
+import { read, send, recorder, mayRecord, whoField, saveLine, input, area, choice, dueHtml, batteryHtml, isOld, today, addDays, seesNames, noName } from './garage_ui.js';
 
 /* ── the sentence ─────────────────────────────────────────────────────────
    Exported so the phone's Fleet tab prints the same words as the page. */
@@ -46,7 +56,7 @@ export function offRoadLine(t) {
   return `${first} ${t.no_reason ? `${t.no_reason} ${plural(t.no_reason, 'has', 'have')} no reason.` : 'Each has a reason.'}`;
 }
 
-const DO = { open_visit: 'Open a visit', close_visit: 'It is back', give_reason: 'Say why', look: 'Look' };
+const DO = { open_visit: 'Open a visit', close_visit: 'It is back', look: 'Look' };
 /* Where a suggestion's button goes. The key travels in the address, so the
    form can be reloaded or sent to somebody and still arrive filled in; the
    form reads the suggestion back by that key (garagevisit.js). */
@@ -82,13 +92,36 @@ function whyHtml(r) {
 const sinceHtml = (r) => (!r.since ? '<span class="g-none">not known</span>' : `<span class="g-nw">${esc(dayStr(r.since))}</span>${r.since_at_least ? '<div class="dim">or before</div>' : ''}`);
 const carHtml = (r) => `${entity('vehicle', r.plate, r.plate)}<div class="dim">${esc([[r.make, r.model].filter(Boolean).join(' '), r.fleet_id ? fleetLabel(r.fleet_id) : null].filter(Boolean).join(' · '))}</div>`;
 
+/* The reasons as buttons, in words short enough for a phone; the whole sentence
+   is what a screen reader says. */
+const PRESS = { no_driver: 'No driver', papers: 'Papers', for_sale: 'For sale', held: 'Police or RTA', other: 'Another reason' };
+const reasonsHtml = (plate, now = null) => `<div class="g-acts of-why" role="group" aria-label="Why is ${esc(plate)} not working?">${OUT_REASONS.filter((o) => o.code !== now).map((o) => `<button type="button" class="btn g-act" data-do="reason" data-code="${o.code}" data-plate="${esc(plate)}" aria-label="${esc(`${plate}: ${o.label}`)}">${esc(PRESS[o.code] || o.label)}</button>`).join('')}</div>`;
+/* One press saves, unless something has still to be said: then `ask` gives a
+   place for the few words, or for the name of who is recording. */
+async function pressReason(b, r, { ask, done }) {
+  const code = b.dataset.code; const instead = r.why === 'out_of_service';
+  const body = (note = null) => ({ plate: r.plate, reason: code, ...(instead ? { instead: true } : { from_day: r.since || today() }), note, by: recorder() });
+  if (code !== 'other' && recorder()) {
+    const all = b.parentElement.querySelectorAll('button'); all.forEach((x) => { x.disabled = true; }); const o = await send('/api/garage/out', body()); if (!b.isConnected) return; all.forEach((x) => { x.disabled = false; });
+    if (o.error) { ask((h) => { const n = note(o.error, 'err'); n.dataset.fx = 'keep'; h.append(n); }); return; }
+    await done(o); return;
+  }
+  ask((h, cancel) => {
+    const f = el('div', 'depform g-form of-ask'); h.append(f); f.append(el('p', 'g-formhead', esc(`${r.plate}: ${labelOf(OUT_REASONS, code)}`))); let words = null;
+    if (code === 'other') { words = input(f, 'What is the reason', { key: 'note' }); words.maxLength = 300; words.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); f.querySelector('.depactions .primary').click(); } }); }
+    whoField(f); saveLine(f, { label: 'Save the reason', path: '/api/garage/out', cancel, done, check: () => (words && words.value.trim().length < 3 ? ['Say what the reason is, in a few words.'] : []), body: () => body(words ? words.value.trim() : null) });
+    /* Only the name was missing: pressing it is the answer. */
+    if (!words) f.addEventListener('input', () => { if (recorder()) f.querySelector('.depactions .primary').click(); });
+  });
+}
+
 function actionsHtml(r) {
-  if (r.why === 'garage' && r.visit) return `<a class="btn g-act" href="${href('garage-visit', r.visit.id)}">Open the visit</a>`;
+  if (r.why === 'garage' && r.visit) return `<div class="g-acts"><a class="btn g-act" href="${href('garage-visit', r.visit.id)}">Open the visit</a></div>`;
   if (!mayRecord()) return '';
   const send = `<a class="btn g-act" href="${href('garage-visit', 'new', r.plate)}">Send to a garage</a>`;
   return r.why === 'out_of_service'
-    ? `<button type="button" class="btn g-act" data-do="end" data-plate="${esc(r.plate)}">Working again</button><button type="button" class="btn g-act" data-do="day" data-plate="${esc(r.plate)}">${r.out?.expected_back ? 'Move the day' : 'Say when'}</button>${send}`
-    : `<button type="button" class="btn g-act" data-do="why" data-plate="${esc(r.plate)}">Say why</button>${send}`;
+    ? `<div class="g-acts"><button type="button" class="btn g-act" data-do="end" data-plate="${esc(r.plate)}">Working again</button><button type="button" class="btn g-act" data-do="day" data-plate="${esc(r.plate)}">${r.out?.expected_back ? 'Move the day' : 'Say when'}</button><button type="button" class="btn g-act" data-do="change" data-plate="${esc(r.plate)}">Change the reason</button>${send}</div>`
+    : `${reasonsHtml(r.plate)}<div class="g-acts"><button type="button" class="btn g-act" data-do="why" data-plate="${esc(r.plate)}">Say more</button>${send}</div>`;
 }
 
 /* ── the two small forms, opened under the row they are about ─────────── */
@@ -145,7 +178,7 @@ function endForm(host, r, { done, cancel }) {
 
 const SAID = { Tesla: 'from Tesla', Tracker: 'from the tracker', Bookings: 'from the bookings', Garage: 'from the garage visits' };
 /* ── needs an answer ──────────────────────────────────────────────────── */
-function suggestionCard(s, { rows, redraw }) {
+function suggestionCard(s, { rows, redraw, pressed }) {
   const c = el('div', 'g-ask'); c.dataset.kind = s.kind; c.dataset.plate = s.plate || '';
   /* data-fx="keep": the pass that folds long prose (focus.js) must not fold
      these. The words are the question being asked, not an explanation of it. */
@@ -161,9 +194,9 @@ function suggestionCard(s, { rows, redraw }) {
   const open = (draw) => { under.innerHTML = ''; acts.hidden = true; draw(under); under.querySelector('button,input,textarea')?.focus({ preventScroll: true }); };
   const kind = s.action?.do; const to = suggestionHref(s);
   if (kind === 'give_reason' && mayRecord()) {
-    const b = el('button', 'btn primary', DO.give_reason); b.type = 'button';
-    b.onclick = () => open((h) => whyForm(h, r || { plate: s.plate }, { done: redraw, cancel: shut }));
-    acts.append(b);
+    c.classList.add('of-q'); acts.innerHTML = reasonsHtml(s.plate); const car = r || { plate: s.plate };
+    acts.firstChild.addEventListener('click', (e) => { const b = e.target.closest('button[data-code]'); if (b) pressReason(b, car, { ask: (draw) => open((h) => draw(h, shut)), done: () => pressed(car) }); });
+    const b = el('button', 'btn', 'Say more'); b.type = 'button'; b.onclick = () => open((h) => whyForm(h, car, { done: redraw, cancel: shut })); acts.append(b);
   } else if (to && (kind === 'look' || mayRecord())) {
     const a = el('a', 'btn primary', esc(DO[kind] || 'Look')); a.href = to; acts.append(a);
   }
@@ -191,12 +224,14 @@ export async function renderOffRoad(root) {
   }
   if (!root.isConnected) return;
   const redraw = () => renderOffRoad(root);
-  const t = d.totals || {}; const rows = inOrder(d.rows || []);
+  const rows = inOrder(d.rows || []);
   const long = rows.filter(isLong); const now = rows.filter((r) => !isLong(r)); const longPlates = new Set(long.map((r) => r.plate));
   /* A long-standing car is asked about once, in its own list below, not again
      as a question at the top. Anything else noticed about it (a Tesla at a
      service centre, say) still is a question. */
   const asks = (d.suggestions || []).filter((s) => !(s.kind === 'no_reason' && longPlates.has(s.plate)));
+  /* The sentence and the figures, drawn again by themselves after a press. */
+  const top = (t, rows, long) => { vHost.innerHTML = ''; tilesHost.innerHTML = '';
   verdict(vHost, { claim: offRoadLine(t) || 'The number of cars is not known.',
     ...(long.length ? { sub: `${long.length} of them ${plural(long.length, 'has', 'have')} had no booking for more than ${LONG_DAYS} days.` } : {}) });
   const SHORT = { no_driver: 'no driver', papers: 'papers', for_sale: 'for sale', held: 'held', other: 'other' };
@@ -210,7 +245,18 @@ export async function renderOffRoad(root) {
     { key: 'in-garage', label: 'In a garage', value: t.in_garage, sub: !t.in_garage ? null : lateIn ? `${lateIn} ${plural(lateIn, 'is', 'are')} late` : 'none is late' },
     { key: 'out', label: 'Out of service', value: t.out_of_service, sub: by.map(([w, n]) => `${n} ${w}`).join(', ') || null },
     { key: 'dark', label: 'Not heard from', value: t.dark, sub: 'of these, no tracker signal' },
-  ].map((x) => (x.value == null ? { ...x, na: 'not counted today', sub: null } : x)));
+  ].map((x) => (x.value == null ? { ...x, na: 'not counted today', sub: null } : x))); };
+  top(d.totals || {}, rows, long);
+  /* A reason was pressed: the car's row says so where it stands, its question is
+     gone, and what the page counts is read again. Nothing else moves. */
+  const pressed = async (r) => {
+    const now = await read('/api/garage/off-road').catch(() => null); if (!root.isConnected) return; const got = now?.rows?.find((x) => x.plate === r.plate); if (!got) { await redraw(); return; }
+    const fresh = inOrder(now.rows); top(now.totals || {}, fresh, fresh.filter(isLong)); const mine = rows.find((x) => x.plate === r.plate) || r; for (const k of Object.keys(mine)) delete mine[k]; Object.assign(mine, got);
+    for (const c of root.querySelectorAll('.g-ask')) if (c.dataset.plate === got.plate && c.dataset.kind === 'no_reason') c.remove();
+    const tr = [...root.querySelectorAll('.g-roadlist tbody tr')].find((x) => x.querySelector(`button[data-plate="${CSS.escape(got.plate)}"]`)); if (!tr) return;
+    if (tr.nextElementSibling?.classList.contains('g-formrow')) tr.nextElementSibling.remove();
+    const next = table([mine], 'one').querySelector('tbody tr'); next.classList.add('of-said'); tr.replaceWith(next); next.querySelector('button')?.focus({ preventScroll: true });
+  };
 
   /* A working car with a warning is worth knowing, and it is not what this
      page is about: on the first real reading such cars were half the list. So
@@ -220,10 +266,10 @@ export async function renderOffRoad(root) {
   const askPanel = (title, sub, id, list, shown) => {
     const p = panel(title, sub, id); root.append(p.panel);
     if (!list.length) { p.body.append(note('Nothing needs an answer.', 'ok')); return; }
-    const box = el('div', 'g-asks'); list.forEach((s) => box.append(suggestionCard(s, { rows, redraw })));
+    const box = el('div', 'g-asks'); list.forEach((s) => box.append(suggestionCard(s, { rows, redraw, pressed })));
     p.body.append(box); foldChildren(p.body, box, { shown, noun: 'question', key: id });
   };
-  askPanel('Needs an answer', 'Noticed by Tesla, the trackers and the bookings. Nothing is recorded until you save.', 'off-road-asks', still, 6);
+  askPanel('Needs an answer', 'Noticed by Tesla, the trackers and the bookings. Nothing is recorded until you press a reason or save a visit.', 'off-road-asks', still, 6);
   if (working.length) askPanel('Working, but may need a garage', 'These cars are taking bookings. Tesla reports something about each.', 'off-road-working', working, 3);
 
   /* What people do with the whole list: one reason for many, and the file. */
@@ -244,18 +290,21 @@ export async function renderOffRoad(root) {
       { label: 'Expected back', key: 'due', sortValue: (r) => r.visit?.expected_back || r.out?.expected_back || null, render: (r) => (r.why === 'garage' ? dueHtml(r.visit?.expected_back) : r.why === 'out_of_service' ? dueHtml(r.out?.expected_back) : '<span class="g-none">not in a garage</span>') },
       { label: 'Responsible', key: 'responsible', render: (r) => (r.responsible ? esc(r.responsible) : `<span class="g-none">${esc(noName('nobody yet'))}</span>`) },
       { label: 'Tesla battery', key: 'tesla', sortValue: (r) => r.tesla?.battery ?? null, render: (r) => batteryHtml(r.tesla) || `<span class="g-none">${/tesla/i.test(r.make || '') ? 'no reading from Tesla' : 'not a Tesla'}</span>` },
-      { label: 'Action', render: (r) => `<div class="g-acts">${actionsHtml(r) || '<span class="g-none">view only</span>'}</div>` },
+      { label: 'Action', render: (r) => actionsHtml(r) || '<span class="g-none">view only</span>' },
     ], { sortable: true, sortId, cards: true, cardLead: 'plate' });
     node.classList.add('g-roadlist');
     node.addEventListener('click', (ev) => {
       const b = ev.target.closest('button[data-do]'); if (!b) return;
-      const tr = b.closest('tr'); const r = list.find((x) => x.plate === b.dataset.plate); if (!tr || !r) return;
-      const was = tr.nextElementSibling?.classList.contains('g-formrow') ? tr.nextElementSibling.dataset.do : null;
-      node.querySelectorAll('.g-formrow').forEach((x) => x.remove());
-      if (was === b.dataset.do) return;
-      const fr = el('tr', 'g-formrow'); fr.dataset.do = b.dataset.do; const td = el('td'); td.colSpan = tr.children.length; fr.append(td); tr.after(fr);
-      ({ end: endForm, day: dayForm }[b.dataset.do] || whyForm)(td, r, { done: redraw, cancel: () => fr.remove() });
-      td.querySelector('button,input')?.focus({ preventScroll: true });
+      let tr = b.closest('tr'); const r = list.find((x) => x.plate === b.dataset.plate); if (!tr || !r) return; if (tr.classList.contains('g-formrow')) tr = tr.previousElementSibling;
+      const kind = b.dataset.code || b.dataset.do; const was = tr.nextElementSibling?.classList.contains('g-formrow') ? tr.nextElementSibling.dataset.do : null;
+      const under = (draw) => {
+        node.querySelectorAll('.g-formrow').forEach((x) => x.remove()); if (was === kind) return;
+        const fr = el('tr', 'g-formrow'); fr.dataset.do = kind; const td = el('td'); td.colSpan = tr.children.length; fr.append(td); tr.after(fr);
+        draw(td, () => fr.remove()); td.querySelector('input,button')?.focus({ preventScroll: true });
+      };
+      if (b.dataset.do === 'reason') { pressReason(b, r, { ask: under, done: () => pressed(r) }); return; }
+      if (b.dataset.do === 'change') { under((h) => { h.append(el('p', 'g-formhead', esc(`${r.plate}: what is the reason now?`))); h.insertAdjacentHTML('beforeend', reasonsHtml(r.plate, r.out?.reason)); }); return; }
+      under((h, cancel) => ({ end: endForm, day: dayForm }[b.dataset.do] || whyForm)(h, r, { done: redraw, cancel }));
     });
     return node;
   };

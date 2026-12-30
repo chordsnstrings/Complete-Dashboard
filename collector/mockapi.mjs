@@ -5156,7 +5156,7 @@ const statementOf = (req) => {
 /* What the riders of these dates paid: the statement's own Gross Revenue, so
    the count of fares and the statement cannot name two sums. */
 const grossOf = (req) => +statementOf(req).by_platform.reduce((a, p) => a + (Number(p.riders_paid) || 0), 0).toFixed(2);
-app.get('/api/driver/money-statement', (req, r) => r.json({ person_id: Number(req.query.person) || 1, accounts: [{ platform: 'uber', ext_id: 'U-SAMPLE' }], ...statementOf(req) }));
+app.get('/api/driver/money-statement', (req, r) => r.json({ person_id: Number(req.query.person) || 1, accounts: [{ platform: 'uber', ext_id: 'U-SAMPLE' }], ...statementOf(req), taken: null }));
 /* /api/settlement/receivables and /api/money/cash-held are in mock_cash_books.mjs. */
 app.get('/api/corporate/summary', (_, r) => r.json({
   bookings: 1253, priced: 1240, revenue: 138400, cost: null, has_cost: false, costed_revenue: null, costed_bookings: 0, gross_profit: null,

@@ -151,6 +151,8 @@ const SHELL_FILES = [
   /* …and ../drivermoney.js with what it reads: a driver's money on the phone is
      the statement his own page prints (Stage 5, 2026-12-25). */
   '/drivermoney.js', '/earnglance.js', '/finlines.js', '/uber_lines.js',
+  /* …with the words for cash Operations took, beside cash held (OPS, 2026-12-30). */
+  '/money_parts.js',
   /* m/screens.js imports ../target.js for the revenue target (2026-10-02). */
   '/target.js',
   /* app.js imports it: the first page, the target hour by hour (2026-10-02). */

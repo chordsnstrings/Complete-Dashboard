@@ -23,7 +23,7 @@ import { whoField, field, input, digits, today } from './garage_ui.js';
 import { read, aed, sendCost, proofField, checkLine, checksList, heading, mustRead, whoName, plainDays, peopleList } from './cost_ui.js';
 import { redrawer, lnk, small } from './company_ui.js';
 import { mayCash } from './cashwait.js';
-import { driverLink } from './money_parts.js';
+import { driverLink, takenWords } from './money_parts.js';
 import { renderReceipts, renderSheet, receiptLink } from './cash_receipt.js';
 
 const isDay = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && !Number.isNaN(Date.parse(d));
@@ -75,7 +75,7 @@ export async function renderCashDay(root, param, sub) {
 /* A count stands at the end of its day (api/cash_held.js), so a hand-in of the
    same day was before it and does not lower the figure: said, or the row reads
    as if the hand-in was lost. */
-const holdsWords = (r) => [r.counted ? 'counted that day, after its hand-ins' : r.since ? `since ${dayStr(r.since)}` : null, r.fleet, r.handed_in ? `${aed(r.handed_in)} already handed in that day` : null].filter(Boolean).join(' \u00b7 ');
+const holdsWords = (r) => [r.counted ? 'counted that day, after its hand-ins' : r.since ? `since ${dayStr(r.since)}` : null, r.fleet, r.handed_in ? `${aed(r.handed_in)} already handed in that day` : null, takenWords(r.taken)].filter(Boolean).join(' \u00b7 ');
 function drawHeld(host, d) {
   const rows = d.rows.filter((r) => r.holds > 0); if (!rows.length) return;
   host.append(tableFrom(rows, [{ label: 'Driver', key: 'name', render: (r) => `${driverLink(r.person_id, r.name, 'money')}${small(esc(holdsWords(r)))}` }, { label: 'Holds at most', key: 'holds', num: true, render: (r) => esc(aed(r.holds)) }], { cards: true, cardLead: 'name', sortable: true, sortId: 'cash-held', foot: { holds: esc(aed(d.holds)) } }));
@@ -95,6 +95,9 @@ function drawForm(host, d, redraw) {
   };
   list.forEach(add); find.closest('.depfield').hidden = list.length < 8;
   find.addEventListener('input', (e) => { e.stopPropagation(); const s = find.value.trim().toLowerCase(); let n = 0; for (const { r, li } of boxes.values()) { li.hidden = Boolean(s) && !String(r.name || '').toLowerCase().includes(s); if (!li.hidden) n += 1; } nobody.hidden = n > 0 || !s; });
+  /* Three letters of the name, Enter, and the cursor is in that driver's amount
+     (OPS, 2026-12-30): the box found the row, and the hand went to the mouse. */
+  find.enterKeyHint = 'next'; find.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; e.preventDefault(); const i = find.value.trim() && ul.querySelector('.cx-row:not([hidden]) input'); if (i) { i.focus(); i.select(); } });
   if (!list.length) nobody.textContent = 'Nobody holds cash of the last 30 days. Add the driver below.', nobody.hidden = false;
 
   /* A driver whose cash is older than 30 days, or not known, still hands in. */

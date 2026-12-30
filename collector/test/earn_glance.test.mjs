@@ -100,6 +100,10 @@ console.log('\n1 · the income statement adds up, on the route’s own arithmeti
   const q = driverMoney(Q, PROF, { ...CTX, k: { trips: 0, bookings: 0 }, worked: false, bookingsN: 0, labelledTrips: 0 });
   check('no work in these dates, AED 845.00 still held: Net Revenue absent, the cash shown with its first day',
     q.figs.net.na && q.figs.cash.text === 'at most AED 845.00' && /cash since 24 Nov/.test(q.figs.cash.note), j([q.figs.net, q.figs.cash]));
+  /* Taken by Operations, not accepted yet (OPS, 2026-12-30): the figure stays and
+     the words come first. REVERSION: `withTaken` out of earnglance.js. */
+  const w = driverMoney({ ...Q, taken: { count: 1, amount: 300, since: '2026-12-29', by: ['Ahsan'] } }, PROF, { ...CTX, k: { trips: 0, bookings: 0 }, worked: false, bookingsN: 0, labelledTrips: 0 });
+  check('AED 300.00 of it was taken by Operations: said beside the same figure', w.figs.cash.text === 'at most AED 845.00' && /^AED 300\.00 taken by Operations, waits for Accounts/.test(w.figs.cash.note), j(w.figs.cash));
 }
 
 console.log('\n4 · every platform’s commission is off (D6)');

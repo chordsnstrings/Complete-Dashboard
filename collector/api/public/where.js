@@ -27,6 +27,7 @@ import { el, esc, panel, loading, note, tableFrom, money, glance, glanceBand, ba
   absenceBand, pageFoot, countOf, plural, statement, verdict, dateStr, nameCase } from './ui.js';
 import { q, windowLabel, href, personAddr, currentGen, alive } from './data.js';
 import { canOpenView } from './access.js';
+import { takenHtml } from './money_parts.js';
 import { T, DEF, NO_BANK_FEED } from './terms.js';
 import { cashLines, incomeLines, platformTable, basisList, fromWhere, bounded, platformName, fleetName } from './finlines.js';
 
@@ -182,7 +183,7 @@ export async function renderWhere(root) {
       ...(anyKept ? [{ label: 'Kept as an advance', key: 'kept', num: true, render: (r) => esc(money(r.kept || 0)) }] : []),
       { label: 'Paid by card', key: 'paid_by_card', num: true, render: (r) => (r.paid_by_card == null ? '<span class="dim">not split</span>' : esc(money(r.paid_by_card))) },
       { label: 'Handed in', key: 'handed_in', num: true, render: (r) => esc(money(r.handed_in)) },
-      { label: 'Cash held by driver', key: 'with_driver', num: true, render: (r) => `<b>${esc(money(r.with_driver))}</b>` },
+      { label: 'Cash held by driver', key: 'with_driver', num: true, render: (r) => `<b>${esc(money(r.with_driver))}</b>${takenHtml(r.taken)}` },
       { label: 'Holding since', key: 'oldest_open_day', render: (r) => esc(r.oldest_open_day ? dateStr(r.oldest_open_day) : '—') },
       ...(canRecord ? [{ label: 'Record', render: (r) => (r.person_id
         ? `<a class="lnk where-recv" href="${esc(href('deposits', r.person_id, Number(r.with_driver).toFixed(2)))}">Received</a>` : '') }] : []),

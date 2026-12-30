@@ -24,7 +24,7 @@ import { unread, hides, nameless } from './access.js';
 import { q, href, windowLabel, currentGen, alive } from './data.js';
 import { T } from './terms.js';
 import { heldText, heldFrom, heldStatement, heldReasons, driverLink, heldDays, sinceCell, daysText, formLink, formLine,
-  landsCell, methodCols, methodFoot, ageingTable, onlyWords } from './money_parts.js';
+  landsCell, methodCols, methodFoot, ageingTable, onlyWords, takenHtml } from './money_parts.js';
 
 export const SETTLE_TABS = [
   { id: 'mix', label: 'How riders paid', ic: '◈' },
@@ -172,7 +172,7 @@ async function settleCash(host) {
     const stmt = people.some((r) => r.statement_cash != null);
     tp.body.append(tableFrom(people, [
       { label: 'Driver', key: 'name', render: (r) => driverLink(r.person_id, r.name, 'money') },
-      { label: 'Still held', key: 'with_driver', num: true, render: (r) => `<b>${esc(money(r.with_driver))}</b>` },
+      { label: 'Still held', key: 'with_driver', num: true, render: (r) => `<b>${esc(money(r.with_driver))}</b>${takenHtml(r.taken)}` },
       { label: 'Holding since', key: 'oldest_open_day', render: sinceCell },
       { label: 'Days held', key: 'days_held', num: true, render: (r) => heldDays(r, stale) },
       people.some((r) => r.opening != null) ? { label: 'Opening count', key: 'opening', num: true,

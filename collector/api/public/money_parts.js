@@ -20,6 +20,12 @@ export const onlyWords = () => `${state.platform ? ` on ${sourceLabel(state.plat
 /** "at most AED 168,984.94", or the plain figure when nothing is missing. */
 export const heldText = (a) => `${a.at_most ? 'at most ' : ''}${money(a.value)}`;
 
+/** Cash Operations took from a driver and Accounts has not accepted yet
+    (api/cash_taken.js). It is said beside every figure of cash held and is in
+    none of them: the driver still holds it until somebody accepts it. */
+export const takenWords = (t) => (t ? `${t.amount == null ? 'Cash' : money(t.amount)} taken by Operations, waits for Accounts` : '');
+export const takenHtml = (t) => (t ? `<div class="dim ct-waits" data-fx="keep">${esc(takenWords(t))}</div>` : '');
+
 /* The build: opening counts + cash fares + advances − card − hand-ins. A line
    nobody has recorded prints a dash and the reason, never a nought. */
 export const heldStatement = (a) => statement([
