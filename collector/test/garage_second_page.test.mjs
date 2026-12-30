@@ -47,5 +47,8 @@ await P.close();
 
 console.log('\n4. on a phone, and for who may not record');
 const M = await open({ phone: true, width: 390 }); await M.go('off-road'); const many = M.page.locator('[data-do="many"]'); check('the page opens on a phone', (await many.count()) === 1); await many.first().click().catch(() => {}); check('the form fits', (await M.faults()).length === 0, await M.faults()); await M.close();
-const D = await open({ role: 'DSP' }); await D.go('off-road'); check('who may only look gets the file and no form', (await D.page.locator('[data-do="many"]').count()) === 0 && (await D.page.locator('a[href="/api/export/off-road.xlsx"]').count()) === 1, await D.words('[data-panel="off-road-many"]')); check('nothing was thrown for them', D.errs.length === 0, D.errs); await D.close();
+/* The Dispatcher says why cars stand since 2026-12-30 ("All, texts included"); until then this line named the Dispatcher as who may only look. */
+for (const [role, name, form] of [['DSP', 'the Dispatcher, who says why cars stand, gets the form and the file', 1], ['MGT', 'who may only look gets the file and no form', 0]]) {
+  const D = await open({ role }); await D.go('off-road'); check(name, (await D.page.locator('[data-do="many"]').count()) === form && (await D.page.locator('a[href="/api/export/off-road.xlsx"]').count()) === 1, await D.words('[data-panel="off-road-many"]')); check(`nothing was thrown for ${role}`, D.errs.length === 0, D.errs); await D.close();
+}
 await end();

@@ -10137,3 +10137,8 @@ to download every driver is wanted).
 | Call rang a number from abroad for a driver with a UAE mobile on another platform | `contacts()` in `api/reach_routes.js` | written, tested, not live |
 
 `test/licence_filler.test.mjs`; each of the three was taken out and its check seen to fail.
+
+**The full run on the code for this release** (2026-12-30, browser included): 662 files, 27,945 checks, one failing:
+`garage_second_page` still named the Dispatcher as "who may only look" at Off the road, which the release of the same day
+changed on purpose. The 27 suites picked by hand for that change had not included it. It checks both sides now: the
+Dispatcher gets the form for many cars, Management gets the file alone.
