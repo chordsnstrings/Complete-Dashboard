@@ -27,6 +27,7 @@ import { NEWEST_POSITION } from './telemetry_sql.js';
 import { placeAtArea } from './place_sql.js';
 import { drivenSince } from './upkeep_service.js';
 import { dubaiIso } from '../src/util.js';
+import { CURRENT_CTE, LEFT_US } from '../src/driver_category.js';
 
 const dubaiStamp = (t) => { const d = new Date(new Date(t).getTime() + 4 * 36e5).toISOString(); return `${d.slice(0, 10)} ${d.slice(11, 16)}`; };
 
@@ -59,7 +60,9 @@ async function lastTold(q, plate, at = null) {
   /* A later booking by another driver says somebody forgot to write a handover,
      and the page says both. */
   const but = h ? { but: `The last handover, ${h.since}, says ${h.person_id == null ? 'the office' : h.name}. A booking after it names another driver.` } : {};
-  if (h && (!from || from.since <= h.since || from.person_id === h.person_id)) {
+  /* Two unknowns are not one driver: a booking by an account nobody has joined
+     to a driver, after the car was given back, read "the office has it". */
+  if (h && (!from || from.since <= h.since || (from.person_id != null && from.person_id === h.person_id))) {
     if (h.person_id == null) return { strength: 'strong', person_id: null, name: null, office: true, since: h.since, how: 'given back to the office at the last handover', candidates: [] };
     return { strength: 'strong', person_id: h.person_id, name: h.name, office: false, since: h.since, how: 'signed for it at the last handover', candidates: [] };
   }
@@ -104,6 +107,8 @@ export async function carKnown(q, { plate, fleet = null, at = null }) {
     kilometers(q, car.plate, at, today),
   ]);
   const p = place[0] || null; const b = battery[0] || null;
+  /* "Has it" is not said of somebody who works here no more. */
+  if (!at && who.person_id != null) { const [l] = await q(`WITH t AS (SELECT $1::date AS today), ${CURRENT_CTE} SELECT ${LEFT_US} AS yes FROM cur LEFT JOIN canc ON canc.person_id = cur.person_id WHERE cur.person_id = $2::bigint`, [today, who.person_id]); if (l?.yes) who.left_us = true; }
   return { plate: car.plate, fleet_id: car.fleet_id, car: [car.make, car.model].filter(Boolean).join(' ') || null, at: at || null,
     who: { ...who, sure: SURE[who.strength] },
     place: p ? { name: p.place?.area || null, lat: p.lat, lng: p.lng, at: p.at, age_min: p.age_min, from: p.source === 'cabman' ? 'CABMAN' : p.source === 'fms' ? 'FMS' : p.source } : null,

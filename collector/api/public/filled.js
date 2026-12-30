@@ -27,7 +27,11 @@ export function fillBox(control, { set = null, own = false, form = control.close
   const drop = () => { mine = null; tag = null; likely = false; sure = false; };
   const same = () => mine != null && control.value === mine;
   /* Caught on the way down: the box of a list keeps its own events to itself. */
-  const used = (e) => { if (e.target.closest?.('.fl-say')) return; typed = true; if (mine != null && !same()) { drop(); words(''); } else if (mine == null) words(''); };
+  const used = (e) => { if (e.target.closest?.('.fl-say')) return;
+    /* Touched and left as the app put it: agreed to, and still the app's. As the
+       person's own it stayed, words and all, when another car was chosen. */
+    if (same()) { sure = true; return; }
+    typed = true; if (mine != null) drop(); words(''); };
   wrap.addEventListener('input', used, true); wrap.addEventListener('change', used, true);
   return {
     get typed() { return typed; },
@@ -63,7 +67,7 @@ const because = (how) => { const t = plainDays(String(how || '')).replace(/^He h
     `ask`: what to do where nobody is known. `confirm`: a likely driver counts only
     when somebody agrees. */
 export function fillDriver(F, control, w, { ask = 'Choose the driver.', confirm = null, not = null, add = null } = {}) {
-  const but = w.but ? ` ${esc(plainDays(w.but))}` : '';
+  const but = `${w.but ? ` ${esc(plainDays(w.but))}` : ''}${w.left_us ? ' They have left us since.' : ''}`;
   if (w.office) { F.say(`The office has had it since ${esc(moment(w.since))}. Leave this empty if that is right.`); return; }
   if (w.person_id == null) {
     const names = (w.candidates || []).map((c) => c.name).filter(Boolean);

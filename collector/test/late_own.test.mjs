@@ -10,6 +10,7 @@ import express from 'express';
 import { applySchema } from './schema.mjs';
 import { onlineRoutes } from '../api/online_routes.js';
 import { lateNow, ownStarts, usualOf, seenFor, GRACE_MIN } from '../api/late_own.js';
+import { collectTodo } from '../api/todo_sources.js';
 import { MERGES } from '../api/identity_map.js';
 
 let pass = 0; let fail = 0;
@@ -144,6 +145,11 @@ check('and where there is none, the true reason', of(few).own_start === null && 
 check('the one time a reader sets judges as it did: online at 06:40 is late against 06:00 there, and seen here', of(a1).late === true && of(a1).minutes_late === 40 && of(a1).own_state === 'seen');
 check('the counts add up', L.known === L.count + L.seen + L.to_come + L.waiting + L.not_coming.length && L.unknown === L.unknown_why.few + L.unknown_why.stopped + L.unknown_why.none, L);
 const past = await get(`day=${dayOf(-1)}&start=06:00`); check('a day gone by: who was not seen, without minutes', past.own.rows.every((r) => r.minutes_late === null) && past.own.day === dayOf(-1));
+{ const line = async (fleet) => { const d = await collectTodo(q, { sources: [], parts: [], live: true, now: NOW, today: DAY, fleet }); return { item: d.items.find((x) => x.key === 'late_now'), not: d.failed.find((f) => f.key === 'late_now') }; };
+  const none = await line('nobody'); check('To do: with no start time known it does not say that nobody is late', !none.item && none.not?.say === 'no driver\u2019s start time is known today', none);
+  const wt = await driver({ fleet: 'egari', live: null }); await worked(wt.ext, '07:00', TWO_WEEKS); const only = await line('egari'); check('To do: everybody past their start waits for the feed: that, and not a nought', !only.item && only.not?.say === '1 driver past their start cannot be judged yet', only);
+  const lt = await driver({ fleet: 'egari' }); await worked(lt.ext, '06:00', TWO_WEEKS); const both2 = await line('egari'); check('To do: some late and some not judged: both are said', both2.item?.count === 1 && /1 nobody has called yet, 1 more cannot be judged yet/.test(both2.item.note) && /1 more past their start cannot be judged yet\.$/.test(both2.item.text) && !both2.not, both2);
+  await q(`DELETE FROM driver_platform_state WHERE driver_ext_id = ANY($1)`, [[wt.ext, lt.ext]]); await q(`DELETE FROM driver_status_now WHERE driver_ext_id = ANY($1)`, [[wt.ext, lt.ext]]); await q(`DELETE FROM driver_online_hour WHERE driver_ext_id = ANY($1)`, [[wt.ext, lt.ext]]); }
 const eg = await driver({ fleet: 'egari' }); await worked(eg.ext, '06:00', TWO_WEEKS); const E = await lateNow(q, { now: NOW, fleet: 'egari' }); check('one fleet alone', E.count === 1 && E.rows[0].person_id === eg.id, E.rows);
 await q('DELETE FROM driver_online_hour'); const none = await lateNow(q, { now: NOW }); check('no record of past hours at all: said as that, not of the drivers', none.no_record === true && none.rows.every((r) => r.basis === 'plan') && /The record of past hours is not in yet/.test((await get(`day=${DAY}`)).rows.find((r) => r.uber_ids.includes(usual.ext)).own_start_why));
 

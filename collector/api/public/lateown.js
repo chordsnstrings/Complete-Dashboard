@@ -43,7 +43,9 @@ export function lastKnown(r, now = new Date()) {
 export function lateClaim(d) {
   const past = `Late means ${d.grace_min} minutes or more past their own start.`;
   if (!d.known) return { claim: 'No driver\u2019s start time is known today', sub: 'Nobody can be called late without one.', tone: null };
-  if (!d.count) return { claim: 'Nobody is late and not seen', sub: d.to_come ? `${countOf(d.to_come, 'driver')} still to start today.` : past, tone: d.waiting ? null : 'good' };
+  /* An empty list says nothing about the drivers nobody could look at. */
+  if (!d.count && d.waiting) return { claim: `${countOf(d.waiting, 'driver')} past their start cannot be judged yet`, sub: 'Uber\u2019s record has not been read since then. No other driver is late and not seen.', tone: null };
+  if (!d.count) return { claim: 'Nobody is late and not seen', sub: d.to_come ? `${countOf(d.to_come, 'driver')} still to start today.` : past, tone: 'good' };
   return { claim: `${countOf(d.count, 'driver')} ${d.count === 1 ? 'is' : 'are'} late and not seen`, sub: `${d.to_call === d.count ? (d.count === 1 ? 'Not rung yet.' : 'None rung yet.') : d.to_call ? `${d.to_call} not rung yet.` : 'All of them were rung.'} ${past}`, tone: d.to_call ? 'bad' : null };
 }
 
@@ -92,7 +94,7 @@ export function drawLate(host, d) {
 /** Under the list: everybody who is not on it, and why. */
 export function lateRest(host, d) {
   host.innerHTML = ''; const p = (html, cls = '') => host.append(el('p', `lo-note${cls}`, html));
-  if (d.waiting) p(`<b>${esc(countOf(d.waiting, 'driver'))}</b> past their start cannot be judged yet: Uber\u2019s record has not been read since then. This says nothing about them.`);
+  if (d.waiting && d.count) p(`<b>${esc(countOf(d.waiting, 'driver'))}</b> past their start cannot be judged yet: Uber\u2019s record has not been read since then. This says nothing about them.`);
   const known = [d.seen ? `${d.seen} came online` : '', d.to_come ? `${d.to_come} still to start` : '', d.away ? `${d.away} away on agreed leave` : '', d.cannot_see ? `${d.cannot_see} on a channel that does not tell us who is online` : ''].filter(Boolean);
   if (known.length) p(`Everybody else with a start time: ${esc(known.join(', '))}.`);
   if (d.unknown) {

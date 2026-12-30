@@ -23,7 +23,7 @@ import { garageBoardSql } from './garage_sql.js';
 import { papersDue } from './papers.js';
 import { awayBetween } from './away.js';
 import { licencesOut } from './licence_out.js';
-import { CURRENT_CTE } from '../src/driver_category.js';
+import { CURRENT_CTE, LEFT_US } from '../src/driver_category.js';
 import { dubaiIso } from '../src/util.js';
 
 export const plusDays = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
@@ -64,7 +64,7 @@ export const usualCars = (q) => q(`SELECT u.id::int AS id, u.person_id::int AS p
     person, and whether the driver has left. */
 export async function driversOf(q, day) {
   const rows = await q(`WITH t AS (SELECT $1::date AS today), ${CURRENT_CTE}
-    SELECT d.id::int AS id, d.full_name AS name, coalesce(cur.category = 'cancelled' AND (canc.last_working_day IS NULL OR canc.last_working_day < $1::date), false) AS left_us, cur.category,
+    SELECT d.id::int AS id, d.full_name AS name, ${LEFT_US} AS left_us, cur.category,
            ${ymd(local('b.at'))} AS last_day, b.plate AS last_plate
       FROM driver d LEFT JOIN cur ON cur.person_id = d.id LEFT JOIN canc ON canc.person_id = d.id
       LEFT JOIN LATERAL (SELECT x.at, x.plate FROM driver_platform_id a CROSS JOIN LATERAL (
@@ -87,7 +87,8 @@ async function carsOf(q, { day, today, fleet }) {
     q(garageBoardSql, [fleet, today, null]),
     q(`SELECT v.plate, ${ymd(local('v.in_at'))} AS since, ${ymd('v.expected_back')} AS back FROM garage_visit v WHERE v.voided_at IS NULL AND v.back_at IS NULL AND v.state <> 'written_off'`),
     papersDue(q, { fleet, today: day }),
-    q(`SELECT DISTINCT ON (h.plate) h.plate, h.at, h.to_person::int AS person_id, coalesce(d.full_name, 'driver ' || h.to_person) AS name FROM car_handover h LEFT JOIN driver d ON d.id = h.to_person WHERE h.undone_at IS NULL AND h.at <= now() ORDER BY h.plate, h.at DESC, h.id DESC`),
+    q(`WITH t AS (SELECT $1::date AS today), ${CURRENT_CTE} SELECT DISTINCT ON (h.plate) h.plate, h.at, h.to_person::int AS person_id, coalesce(d.full_name, 'driver ' || h.to_person) AS name, ${LEFT_US} AS left_us FROM car_handover h LEFT JOIN driver d ON d.id = h.to_person
+        LEFT JOIN cur ON cur.person_id = d.id LEFT JOIN canc ON canc.person_id = d.id WHERE h.undone_at IS NULL AND h.at <= now() ORDER BY h.plate, h.at DESC, h.id DESC`, [today]),
   ]);
   const visit = new Map(visits.map((v) => [v.plate, v])); const hand = new Map(hands.map((h) => [h.plate, h]));
   const paper = new Map(papers.cars.flatMap((c) => (c.plates || [c.plate]).map((p) => [p, c])));
@@ -101,7 +102,7 @@ async function carsOf(q, { day, today, fleet }) {
        that is over, or a mark with no date, refuses. */
     for (const k of p?.stops || []) { const x = p.papers[k]; const what = PAPER[k] || k; if (x.to && x.to >= day) asks.push(`${x.by} marks its ${what} expired, though the date on it is ${say(x.to)}.`); else stops.push(x.to ? `Its ${what} ran out on ${say(x.to)}.` : `${x.by} marks its ${what} expired.`); }
     const h = hand.get(c.plate); const byHand = h && (!c.last_booking_at || new Date(h.at) >= new Date(c.last_booking_at));
-    const last = byHand ? { person_id: h.person_id, name: h.person_id ? h.name : 'the office', on: dubaiIso(new Date(h.at)), from: 'handover' }
+    const last = byHand ? { person_id: h.person_id, name: h.person_id ? h.name : 'the office', on: dubaiIso(new Date(h.at)), from: 'handover', holds: h.person_id != null && !h.left_us }
       : c.last_booking_at ? { person_id: c.last_driver_id == null ? null : Number(c.last_driver_id), name: c.last_driver, on: c.last_day, from: 'booking' } : null;
     return [c.plate, { plate: c.plate, fleet_id: c.fleet_id, name: [c.year, c.make, c.model].filter(Boolean).join(' ') || null, stops, asks, last }];
   }));
@@ -163,15 +164,21 @@ export async function readDay(q, { day, fleet = null, now = new Date(), light = 
 /** A car that can go out today, that nobody is planned on, and that nobody
     booked or took over since yesterday began. Yesterday and not "twelve hours":
     the platforms bring some bookings hours late, and a car that worked last
-    night would stand here every morning until they do. */
-const standsIdle = (c, today) => !c.stops.length && !(c.last && c.last.on >= plusDays(today, -1));
-/** How many cars are free now, for the to-do list: { count, plan }. Once today
-    is planned these are the cars with nobody on the plan, the same number as on
-    the plan's own page; until then, the cars that stand idle. */
-export async function freeCars(q, { today = dubaiIso(), fleet = null } = {}) {
-  const [rows, cars] = await Promise.all([planned(q, today, today, fleet), carsOf(q, { day: today, today, fleet })]);
+    night would stand here every morning until they do.
+    A DRIVER WHO SIGNED FOR IT HAS IT (review, 2026-12-30), however long ago and
+    with no booking since: until somebody hands it on, gives it back to the office
+    or the driver leaves us. It was offered as free on My shift from the third day. */
+const standsIdle = (c, today) => !c.stops.length && !(c.last && (c.last.on >= plusDays(today, -1) || c.last.holds));
+/** How many cars are free now, for the to-do list: { count, plan, behind }. Once
+    today is planned these are the cars with nobody on the plan, the same number as
+    on the plan's own page; until then, the cars that stand idle. That is read from
+    the bookings: with Uber's more than a day old every car would stand idle, so
+    `behind` says up to when they are read and the count is not to be shown. */
+export async function freeCars(q, { today = dubaiIso(), fleet = null, now = new Date() } = {}) {
+  const [rows, cars, [read]] = await Promise.all([planned(q, today, today, fleet), carsOf(q, { day: today, today, fleet }), q(`SELECT max(finished_at) AS at FROM collection_run WHERE source = 'uber' AND status IN ('ok', 'partial')`)]);
+  const old = !rows.length && read?.at && now.getTime() - new Date(read.at).getTime() > 864e5 ? read.at : null;
   const on = new Set(rows.map((r) => r.plate)); const nobody = [...cars.values()].filter((c) => !c.stops.length && !on.has(c.plate));
-  return { plan: rows.length > 0, count: (rows.length ? nobody : nobody.filter((c) => standsIdle(c, today))).length };
+  return { plan: rows.length > 0, count: (rows.length ? nobody : nobody.filter((c) => standsIdle(c, today))).length, behind: old ? `${say(dubaiIso(new Date(old)))}, ${clock(old)}` : null };
 }
 
 /** What stands between a driver and work that day: `stop` refuses, `ask` asks. */

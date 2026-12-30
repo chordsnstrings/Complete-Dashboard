@@ -23,7 +23,7 @@
    first — the button is disabled until the server has said what would happen. */
 import { el, esc, note, loading, dateStr, dayField } from './ui.js';
 import { dubaiDay } from './tz.js';
-import { compress, putReceipt, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
+import { compress, putReceipt, keepOne, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
   personRef } from './deposit_core.js';
 import { receiptHref } from './cash_receipt.js';
 
@@ -207,11 +207,12 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
   actions.append(checkBtn, saveBtn);
   form.append(verdict, actions);
 
-  let shot = null; let sha = null;
+  /* `turn`: an answer to what the form held before is dropped, and does not open Save. */
+  let shot = null; let turn = 0; const kept = keepOne((b) => putReceipt(b, SUP));
 
   const needsProof = () => kind.needs_proof !== false;
   const syncProof = () => { picW.style.display = needsProof() ? '' : 'none'; };
-  const reset = () => { verdict.innerHTML = ''; second = null; saveBtn.disabled = true; syncProof(); };
+  const reset = () => { turn += 1; verdict.innerHTML = ''; second = null; saveBtn.disabled = true; syncProof(); };
   syncProof();
 
   amt.oninput = () => {
@@ -243,11 +244,11 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
   };
   noteIn.oninput = reset;
   pic.onchange = async () => {
-    shot = null; sha = null; prev.style.display = 'none'; reset();
+    shot = null; kept.touch(); prev.style.display = 'none'; reset();
     const f = pic.files && pic.files[0];
     if (!f) { picNote.textContent = ''; return; }
     picNote.textContent = 'Compressing…'; picNote.className = 'depnote';
-    const out = await compress(f);
+    const out = await compress(f); if (f !== pic.files?.[0]) return;
     if (out.error) { picNote.textContent = out.error; picNote.className = 'depnote bad'; return; }
     shot = out;
     const kb = (v) => `${Math.round(v / 1024)}KB`;
@@ -278,7 +279,7 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
       person_name: p.name, type_code: kind.code,
       amount: parseAmount(amt.value), settles_via: kind.ways ? way : settlesVia,
       effective_on: day.value, entered_by: SUP,
-      note: noteIn.value.trim(), receipt_sha: sha,
+      note: noteIn.value.trim(), receipt_sha: kept.sha,
       ...(second?.checked ? { allow_duplicate: true } : {}),
     };
   };
@@ -304,16 +305,16 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
     second = keep?.checked ? keep : null;
     const bad = missing();
     if (bad.length) { verdict.append(note(bad.join(' '), 'warn')); return; }
-    loading(verdict);
-    if (needsProof() && !sha) {
-      const up = await putReceipt(shot.blob, SUP);
-      if (up.error) { verdict.innerHTML = ''; verdict.append(note(up.error, 'bad')); return; }
-      sha = up.sha256;
+    loading(verdict); const mine = turn;
+    if (needsProof() && !kept.sha) {
+      try { await kept.send(() => shot?.blob); } catch (e) { if (mine !== turn) return; verdict.innerHTML = ''; verdict.append(note(e.message, 'bad')); return; }
+      if (mine !== turn) return;
+      const up = kept.last;
       if (up.already_held && up.used_by_entries > 0) {
         verdict.innerHTML = ''; verdict.append(note(up.note, 'warn'));
       }
     }
-    const out = await submitEntry(payload());
+    const out = await submitEntry(payload()); if (mine !== turn) return;
     const held = verdict.querySelector('.note');
     verdict.innerHTML = '';
     if (held) verdict.append(held);
@@ -337,7 +338,7 @@ export function entryForm(host, { types, people, onSaved, settlesVia = null, pre
     if (out.entry?.receipt_no != null) { const p = el('p'); p.innerHTML = `<a class="btn" href="${esc(receiptHref(out.entry.id))}">Print receipt ${esc(out.entry.receipt_no)}</a>`; verdict.append(p); }
     amt.value = ''; amtEcho.textContent = ''; noteIn.value = '';
     pic.value = ''; picNote.textContent = ''; prev.style.display = 'none';
-    shot = null; sha = null;
+    shot = null; kept.touch();
     if (onSaved) await onSaved(out);
   };
 

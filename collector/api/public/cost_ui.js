@@ -12,7 +12,7 @@
 import { el, esc, note, dayStr, statement } from './ui.js';
 import { href, sendOnce, saidBy } from './data.js';
 import { canDo, post, csrfHeaders } from './access.js';
-import { compress, putReceipt, cameraButton } from './deposit_core.js';
+import { compress, putReceipt, keepOne, cameraButton } from './deposit_core.js';
 import { read, recorder, field, input } from './garage_ui.js';
 import { typeable } from './typelist.js';
 
@@ -68,29 +68,27 @@ export function proofField(form, { need = true, hint = null, label = 'Picture of
   pick.accept = pdf ? 'image/*,application/pdf' : 'image/*'; pick.classList.add('depfile');
   const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says); cameraButton(pick);
   const why = input(form, need ? 'No picture? Say why' : 'Note about the proof', { key: 'no-proof' });
-  let ready = null; let sha = null; let work = null;
+  let ready = null; let work = null; const kept = keepOne((b) => putReceipt(b, recorder(), door));
   /* `work` is the picture being made smaller. An old phone takes seconds over a
      photo of 12 megapixels, and a form sent in that time went without it and
      said nothing: send() waits for it. */
   pick.onchange = () => { const w = reading(); work = w; w.finally(() => { if (work === w) work = null; }); };
   const reading = async () => {
-    ready = null; sha = null; const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return;
+    ready = null; kept.touch(); const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return;
     if (pdf && f.type === 'application/pdf') {
       if (f.size > 4e6) { says.className = 'depnote bad'; says.textContent = 'This PDF is larger than 4 MB. Send a photo of the page instead.'; return; }
       ready = f; says.textContent = 'Ready.'; return;
     }
-    const out = await compress(f); if (!form.isConnected) return;
+    const out = await compress(f); if (!form.isConnected || f !== pick.files?.[0]) return;
     if (out.error) { says.className = 'depnote bad'; says.textContent = `${out.error[0].toUpperCase()}${out.error.slice(1)}.`; return; }
     ready = out.blob; says.textContent = 'Ready.';
   };
   return { pick, why,
-    has: () => Boolean(work || ready || sha || why.value.trim()),
+    has: () => Boolean(work || ready || why.value.trim()),
     /* Sent once, when the form is checked; the store keeps one copy of the
        same bytes however often it arrives. */
     async send() {
-      await work;
-      if (ready && !sha) { const r = await putReceipt(ready, recorder(), door); if (r.error) return { error: r.error }; sha = r.sha256; }
-      return { receipt_sha: sha, no_proof_why: why.value.trim() || null };
+      try { return { receipt_sha: await kept.send(async () => { await work; return ready; }), no_proof_why: why.value.trim() || null }; } catch (e) { return { error: e.message }; }
     } };
 }
 

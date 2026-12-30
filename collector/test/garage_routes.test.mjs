@@ -358,7 +358,7 @@ console.log('\n10. the reason changed with one press (OPS, 2026-12-30)');
   check('set today: corrected where it stands, first day and day back kept', a.status === 200 && l.length === 1 && l[0].reason === 'no_driver' && l[0].a === day(5) && l[0].z === null && l[0].back === day(-6), [a.body, l]);
   await q(`UPDATE car_out_of_service SET set_at = now() - interval '3 days' WHERE plate = 'T10199'`); const b = await out({ reason: 'other', note: 'Waits for a buyer', instead: true, by: 'hossam' }); l = await rows();
   check('set on an earlier day: true until yesterday, the new one from today', b.status === 200 && l.length === 2 && l[0].reason === 'no_driver' && l[0].z === day(1) && l[0].ended_by === 'hossam' && l[1].reason === 'other' && l[1].a === day(0) && l[1].z === null && l[1].note === 'Waits for a buyer' && l[1].back === day(-6), [b.body, l]);
-  check('a car that is not out: “instead” is an ordinary reason', (await q(`INSERT INTO vehicle (plate, fleet_id, vin) VALUES ('T10198', 'ecosine', 'MADEUPVINT10198') RETURNING plate`)).length === 1 && (await send('/api/garage/out', { plate: 'T10198', reason: 'held', instead: true, by: 'haseeb' })).status === 200);
+  check('a car that is back already: “instead” from an old page does not put it out again', (await q(`INSERT INTO vehicle (plate, fleet_id, vin) VALUES ('T10198', 'ecosine', 'MADEUPVINT10198') RETURNING plate`)).length === 1 && (await send('/api/garage/out', { plate: 'T10198', reason: 'held', instead: true, by: 'haseeb' })).status === 409 && (await q(`SELECT count(*)::int AS n FROM car_out_of_service WHERE plate = 'T10198'`))[0].n === 0 && (await send('/api/garage/out', { plate: 'T10198', reason: 'held', by: 'haseeb' })).status === 200);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -56,6 +56,9 @@ const err = async (sql) => { try { await q(sql); return null; } catch (e) { retu
 check('a call is never edited and never deleted', /never edited/.test(await err(`UPDATE driver_call SET result = 'sick'`)) && /never deleted/.test(await err('DELETE FROM driver_call')));
 await driver(6, 'Test Driver One Again'); await post('/api/calls', { person_id: 6, result: 'sick' }); await followPayFold(q, 1, [6]);
 check('two records that become one keep the calls', (await get('/api/calls')).rows.filter((x) => x.person_id === 1).length === 2);
+/* A reader of one fleet: the gate writes the fleet into the address (api/access/middleware.js). */
+r = await post('/api/calls?fleet=egari', { person_id: 1, result: 'sick', about: 'late' }); check('somebody who may see one fleet writes no call down for the other fleet\u2019s driver, and is not told the name', r.status === 400 && r.detail === 'This driver does not drive for this fleet.' && (await get('/api/calls')).rows.length === 2, r);
+check('nor takes one back', (await post('/api/calls/undo?fleet=egari', { id: (await get('/api/calls')).rows[0].id, why: 'not mine' })).status === 404 && (await post('/api/calls?fleet=ecosine', { person_id: 3, result: 'coming', about: 'late', dry_run: true })).status === 200);
 
 console.log('\n3. who has the car');
 await q(`INSERT INTO vehicle (plate, fleet_id, make, model, vin) VALUES ('T10001', 'ecosine', 'Test', 'Car', 'MADEUPVINREACH01'), ('T10002', 'ecosine', 'Test', 'Car', 'MADEUPVINREACH02'), ('T10003', 'egari', 'Test', 'Car', 'MADEUPVINREACH03')`);
@@ -72,6 +75,13 @@ k = await get(`/api/cars/known?plate=T10001&at=${encodeURIComponent(ago(240))}`)
 await q(`INSERT INTO telemetry_snapshot (plate, fleet_id, source, captured_at, polled_at, lat, lng, speed) VALUES ('T10001', 'ecosine', 'fms', $1, now(), 25.2, 55.3, 0)`, [ago(4)]);
 k = await get('/api/cars/known?plate=T10001'); check('where it is, how old that is and whose word it is', k.place?.lat === 25.2 && k.place.age_min === 4 && k.place.from === 'FMS', k.place);
 k = await get('/api/cars/known?plate=T10002'); check('a car nobody drove: nothing is made up', k.who.strength === 'nobody' && k.who.person_id === null && k.km === null && k.battery === null && k.place === null, k);
+{ await q(`INSERT INTO vehicle (plate, fleet_id, make, model, vin) VALUES ('T10009', 'ecosine', 'Test', 'Car', 'MADEUPVINREACH09')`); const [c9] = await q(`INSERT INTO car (vin) VALUES ('MADEUPVINREACH09') RETURNING id`);
+  const hand = (from, to, min) => q(`INSERT INTO car_handover (car_id, plate, fleet_id, at, from_person, to_person, unsigned_why, entered_by) VALUES ($1, 'T10009', 'ecosine', $2, $3, $4, 'no pen', 'ahsan')`, [c9.id, ago(min), from, to]);
+  await hand(3, null, 600); await trip('t9', 'T10009', 'u-nobody', 'Not Joined Yet', 60, 40); const x = (await get('/api/cars/known?plate=T10009')).who;
+  check('given back to the office, then booked by an account that is on no driver record: not \u201cthe office has it\u201d', !x.office && x.person_id === null && x.name === 'Not Joined Yet' && /last booking/.test(x.how), x);
+  await hand(null, 3, 30); check('signed for by a driver who works here', (await get('/api/cars/known?plate=T10009')).who.left_us === undefined);
+  await q(`INSERT INTO driver_category_change (person_id, category, effective_from, last_working_day, cancelled_on, cancel_reason, set_by) VALUES (3, 'cancelled', $1::date - 1, $1::date - 2, $1::date - 1, 'resigned', 'test')`, [today]);
+  const y = (await get('/api/cars/known?plate=T10009')).who; check('who has left us since: said', y.person_id === 3 && y.left_us === true, y); await q(`DELETE FROM driver_category_change WHERE person_id = 3`).catch(() => q(`INSERT INTO driver_category_change (person_id, category, subcategory, effective_from, set_by) VALUES (3, 'company', 'commissioned', $1::date, 'test')`, [today])); }
 check('the other fleet\u2019s car is not on this fleet\u2019s list, and an unknown plate is said', (await get('/api/cars/known?plate=T10003&fleet=ecosine')).status === 404 && (await get('/api/cars/known?plate=Z99')).status === 404);
 
 console.log('\n4. the note for the next shift');
@@ -87,6 +97,9 @@ check('the Dispatcher plans the shift, hands cars over, writes calls and notes, 
 check('and not the times of the shifts, a garage visit or money', !holds('DSP', 'POST', '/api/shift/times') && !ROLE.DSP.caps.some((x) => /^(garage|cost|cash|driver)\./.test(x)));
 check('a role that sees no phone number is given none: the numbers and the calls ask for the class', ['/api/contacts', '/api/calls'].every((p) => e('GET', p).subject === 'CT') && ROLES.filter((x) => !x.levels.CT).map((x) => x.code).includes('CLK'));
 k = await get('/api/cars/known?plate=T10001'); const tec = shapeBody(k, e('GET', '/api/cars/known'), { ID: 'F', VEH: 'F' }).body; check('without locations the car\u2019s place is left out, and the rest stays', !tec.place?.lat && tec.who.person_id === 3, tec);
+{ const said = { rows: [{ id: 1, name: 'Test Driver One', by: 'ahsan', at: `${today} 09:00`, result: 'sick', result_label: 'Sick', words: 'Made up: in hospital', undone_why: 'Made up: wrong name' }] }; const aud = shapeBody(structuredClone(said), e('GET', '/api/calls'), ROLE.AUD.levels, { roles: ['AUD'] }).body.rows[0];
+  check('the Auditor sees that a call was made and nothing of what was said, not even its last letters', ['words', 'result', 'result_label', 'undone_why'].every((x) => aud[x] === null) && aud.by === 'ahsan' && !/pital|name|ick/.test(JSON.stringify([aud.words, aud.result, aud.undone_why])), aud);
+  check('and whoever runs the shift reads all of it', shapeBody(structuredClone(said), e('GET', '/api/calls'), ROLE.OPS.levels, { roles: ['OPS'] }).body.rows[0].words === 'Made up: in hospital'); }
 const bare = shapeBody(k, e('GET', '/api/cars/known'), { VEH: 'F' }).body; check('without names nobody is named', !JSON.stringify(bare).includes('Test Driver'), bare);
 
 console.log('\n6. the ready texts');

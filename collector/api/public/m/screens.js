@@ -28,7 +28,7 @@ import { takenWords } from '../money_parts.js';
    validation living in two bundles is how the phone comes to refuse what the
    desktop accepts — and the person standing next to the car with the cash in
    their hand is the one who finds out. */
-import { compress, putReceipt, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
+import { compress, putReceipt, keepOne, submitEntry, recorders, defaultRecorder, recorderLabel, aed, parseAmount,
   loadPeople, personRef } from '../deposit_core.js';
 /* The one place a channel key becomes a word a person reads — and the one
    place an instant becomes a clock. Both shared with the desktop rather than
@@ -3108,14 +3108,15 @@ async function deposits(deck, ctx) {
   pic.type = 'file'; pic.accept = 'image/*'; pic.setAttribute('capture', 'environment'); pic.setAttribute('aria-label', 'Receipt photo');
   const picNote = el('div', 'm-fieldnote');
   const prev = el('img', 'm-shot'); prev.style.display = 'none'; prev.alt = 'The receipt you photographed';
-  let shot = null; let sha = null;
+  /* `turn`: an answer to what the form held before is dropped, and does not open Save. */
+  let shot = null; let turn = 0; const kept = keepOne((b) => putReceipt(b, PHONE_SUP));
   pic.onchange = async () => {
-    shot = null; sha = null; prev.style.display = 'none'; say('');
+    shot = null; kept.touch(); prev.style.display = 'none'; say('');
     const f = pic.files && pic.files[0];
     tone(picNote, '');
     if (!f) { picNote.textContent = ''; return; }
     picNote.textContent = 'Compressing\u2026'; picNote.classList.remove('bad');
-    const out = await compress(f);
+    const out = await compress(f); if (f !== pic.files?.[0]) return;
     if (out.error) {
       picNote.textContent = out.error; picNote.classList.add('bad'); tone(picNote, 'warn'); return;
     }
@@ -3152,7 +3153,7 @@ async function deposits(deck, ctx) {
     state1.textContent = text;
     state1.classList.toggle('bad', bad);
     tone(state1, bad ? (crit ? 'crit' : 'warn') : '');
-    if (!text) { sentence.style.display = 'none'; save.disabled = true; twice.hidden = true; twiceBox.checked = false; }
+    if (!text) { turn += 1; sentence.style.display = 'none'; save.disabled = true; twice.hidden = true; twiceBox.checked = false; }
   }
   const missing = () => {
     if (!PHONE_SUP) return 'Say who is recording this.';
@@ -3168,7 +3169,7 @@ async function deposits(deck, ctx) {
     ...personRef(chosen), person_name: chosen.name,
     type_code: 'cash_deposit', amount: parseAmount(amt.value), settles_via: 'cash',
     effective_on: day.value || dubaiDay(), entered_by: PHONE_SUP,
-    note: noteIn.value.trim(), receipt_sha: sha,
+    note: noteIn.value.trim(), receipt_sha: kept.sha,
     ...(twiceBox.checked ? { allow_duplicate: true } : {}),
   });
   /* What he holds once this is saved: the figure of the list above less what
@@ -3198,12 +3199,10 @@ async function deposits(deck, ctx) {
     if (bad) { say(bad, true); return; }
     const second = twiceBox.checked;
     state1.textContent = 'Checking\u2026'; state1.classList.remove('bad'); tone(state1, '');
-    if (!sha) {
-      const up = await putReceipt(shot.blob, PHONE_SUP);
-      if (up.error) { say(up.error, true, true); return; }
-      sha = up.sha256;
-    }
-    const out = await submitEntry(payload());
+    const mine = turn;
+    try { await kept.send(() => shot?.blob); } catch (e) { if (mine === turn) say(e.message, true, true); return; }
+    if (mine !== turn) return;
+    const out = await submitEntry(payload()); if (mine !== turn) return;
     if (out.error) { refused(out); return; }
     twice.hidden = !second;
     /* THE SERVER'S SENTENCE, verbatim: api/ledger_routes.js writes it so this
@@ -3236,7 +3235,7 @@ async function deposits(deck, ctx) {
     tone(state1, 'ok');
     amt.value = ''; amtEcho.textContent = ''; noteIn.value = '';
     pic.value = ''; picNote.textContent = ''; prev.style.display = 'none';
-    shot = null; sha = null; chosen = null; twice.hidden = true; twiceBox.checked = false;
+    shot = null; kept.touch(); chosen = null; twice.hidden = true; twiceBox.checked = false;
     chosenLine.style.display = 'none';
     /* The list says what is still to collect, this one taken off it. */
     const now = await api('/api/money/cash-held', { method: 'GET' }).catch(() => null);

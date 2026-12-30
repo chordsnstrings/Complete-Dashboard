@@ -16,7 +16,7 @@ import { href, personAddr } from './data.js';
 import { dubaiDay } from './tz.js';
 import { fleetLabel, allFleetsLabel } from './access.js';
 import { read, send, recorder, whoField, field, input, select, choice, digits, today } from './garage_ui.js';
-import { compress, putReceipt } from './deposit_core.js';
+import { compress, putReceipt, keepOne } from './deposit_core.js';
 import { WAYS, REFUSED_LABEL, WEAK } from './unbooked_model.js';
 import { aed, longDay, nobodyHtml, fleetChips, fleetNow, mayTakeMoney } from './to_review.js';
 import { T } from './terms.js';
@@ -62,23 +62,24 @@ export async function renderRecoveredTrip(root, param = null) {
   const says = el('div', 'depverdict'); says.setAttribute('role', 'status');
   const row = el('div', 'depactions'); const check = el('button', 'btn', 'Preview'); const save = el('button', 'btn primary', 'Save'); check.type = 'button'; save.type = 'button'; save.disabled = true;
   row.append(check, save); f.append(says, row);
-  const stale = () => { save.disabled = true; says.innerHTML = ''; again = false; };
-  let again = false; let sha = null;
+  /* An answer to what the form held before is not shown, and does not open Save. */
+  let turn = 0; const stale = () => { turn += 1; save.disabled = true; says.innerHTML = ''; again = false; };
+  let again = false; const kept = keepOne((b) => putReceipt(b, recorder()));
   const proof = () => WAYS.find((w) => w.code === way.value)?.proof;
   const show = () => { pic.wrap.hidden = proof() !== 'photo'; bank.closest('.depfield').hidden = proof() !== 'bank'; ok.wrap.hidden = way.value !== 'from_pay'; };
   const fill = () => { c = rows.find((r) => String(r.case_id) === which.value); amt.value = Number(c.still).toFixed(2); way.value = c.agreed_way || 'cash'; v.querySelector('.vdct-claim').textContent = line(c); show(); stale(); };
-  which.onchange = fill; way.onchange = () => { show(); stale(); }; for (const i of [amt, day, no, bank, n]) i.oninput = stale; ok.wrap.addEventListener('click', stale); pic.onNew = () => { sha = null; stale(); };
+  which.onchange = fill; way.onchange = () => { show(); stale(); }; for (const i of [amt, day, no, bank, n]) i.oninput = stale; ok.wrap.addEventListener('click', stale); pic.onNew = () => { kept.touch(); stale(); };
   fill();
-  const body = (dry) => ({ case_id: c.case_id, kind: 'received', amount: amt.value.trim(), way: way.value, received_on: day.value, receipt_no: no.value.trim() || null, bank_ref: bank.value.trim() || null, proof_sha: proof() === 'photo' ? sha : null,
+  const body = (dry) => ({ case_id: c.case_id, kind: 'received', amount: amt.value.trim(), way: way.value, received_on: day.value, receipt_no: no.value.trim() || null, bank_ref: bank.value.trim() || null, proof_sha: proof() === 'photo' ? kept.sha : null,
     he_agreed: way.value === 'from_pay' ? ok.value === 'yes' : undefined, note: n.value.trim() || null, by: recorder(), dry_run: dry, ...(again ? { again: true } : {}) });
   /* Asked before anything is sent: what is missing, in words. */
   const missing = () => [...(digits(amt.value) > 0 ? [] : ['Write the amount in AED.']), ...(day.value ? [] : ['Choose the day.']), ...(proof() === 'photo' && !pic.shot() ? ['Add a photo of the receipt.'] : []),
     ...(proof() === 'bank' && !bank.value.trim() ? ['Write the bank or card reference.'] : []), ...(way.value === 'from_pay' && ok.value !== 'yes' ? ['Say that he has agreed to it.'] : []), ...(recorder() ? [] : ['Say who received it.'])];
   check.onclick = async () => {
     says.innerHTML = ''; const m = missing(); if (m.length) { says.append(note(m.join(' '), 'warn')); return; }
-    check.disabled = true;
-    if (proof() === 'photo' && !sha) { const up = await putReceipt(pic.shot(), recorder()); if (up.error) { check.disabled = false; says.append(note(`The photo was not kept: ${up.detail || up.error}`, 'err')); return; } sha = up.sha256; }
-    const o = await send('/api/unbooked/money', body(true)); check.disabled = false; if (!f.isConnected) return;
+    check.disabled = true; const mine = turn;
+    if (proof() === 'photo') { try { await kept.send(() => pic.shot()); } catch (e) { check.disabled = false; says.append(note(`The photo was not kept: ${e.said?.detail || e.message}`, 'err')); return; } if (mine !== turn) { check.disabled = false; return; } }
+    const o = await send('/api/unbooked/money', body(true)); check.disabled = false; if (!f.isConnected || mine !== turn) return;
     if (o.error) {
       says.append(note(o.error, 'err'));
       if (/already recorded for this trip/.test(o.error)) { const b = el('button', 'btn', 'It is a second payment'); b.type = 'button'; b.onclick = () => { again = true; check.click(); }; says.append(b); }
@@ -115,7 +116,7 @@ const foot = (root, d) => pageFoot({ basis: `The agreed amount comes from the ca
 function photoField(f) {
   const w = field(f, 'Receipt photo', { key: 'photo' }); const i = w.bind(el('input', 'depinput depfile')); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment');
   const s = el('div', 'depnote'); w.append(s); let shot = null; const out = { wrap: w, shot: () => shot, onNew: () => {} };
-  i.onchange = async () => { shot = null; out.onNew(); const x = i.files?.[0]; if (!x) { s.textContent = ''; return; } s.textContent = 'Making it smaller'; const c = await compress(x); if (c.error) { s.textContent = c.error; return; } shot = c.blob; s.textContent = 'Ready.'; };
+  i.onchange = async () => { shot = null; out.onNew(); const x = i.files?.[0]; if (!x) { s.textContent = ''; return; } s.textContent = 'Making it smaller'; const c = await compress(x); if (x !== i.files?.[0]) return; if (c.error) { s.textContent = c.error; return; } shot = c.blob; s.textContent = 'Ready.'; };
   return out;
 }
 

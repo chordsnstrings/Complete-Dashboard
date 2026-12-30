@@ -18,7 +18,7 @@
    day off. It changes no plan, no leave and no list; it is there to be seen. */
 import { payForms, no, missing, clash, reason, text, blank, id as anId, personOf } from './pay_form.js';
 import { loadPhoneBook } from '../src/driver_sms.js';
-import { inFleetSql } from '../src/person_fleet.js';
+import { inFleetSql, notInFleet, NOT_THIS_FLEET } from '../src/person_fleet.js';
 import { carKnown } from './car_known.js';
 import { dubaiIso } from '../src/util.js';
 import { RESULTS, ABOUT } from './public/reach_model.js';
@@ -73,10 +73,10 @@ export function reachRoutes(app, { q, wrap, tx }) {
     return { day, today, rows: rows.map(said) };
   }));
 
-  app.post('/api/calls', write(async (tq, b, by) => {
+  app.post('/api/calls', write(async (tq, b, by, { fleet }) => {
     if (!RESULTS.some((x) => x.code === b.result)) no('Say what the driver answered.');
     const about = blank(b.about) ? 'other' : String(b.about); if (!ABOUT.some((x) => x.code === about)) no('Say what the call was about.');
-    const p = await personOf(tq, b.person_id); const words = text(b.words, 'The note', 300);
+    const p = await personOf(tq, b.person_id); if ((await notInFleet(tq, [p.id], dubaiIso(), fleet)).length) no(NOT_THIS_FLEET); const words = text(b.words, 'The note', 300);
     await tq('SELECT 1 FROM driver WHERE id = $1::bigint FOR NO KEY UPDATE', [p.id]);
     const [twin] = await tq(`SELECT called_by FROM driver_call WHERE person_id = $1::bigint AND result = $2 AND undone_at IS NULL AND called_at > now() - interval '1 minute' AND lower(called_by) = lower($3)`, [p.id, b.result, by]);
     if (twin) clash(`That call to ${p.name} is written down already.`);
@@ -85,8 +85,8 @@ export function reachRoutes(app, { q, wrap, tx }) {
     return { call: said(row), sentence: `${p.name}: ${label(RESULTS, b.result).toLowerCase()}. Everybody on the shift sees it.` };
   }));
 
-  app.post('/api/calls/undo', write(async (tq, b, by) => {
-    const [c] = await tq(`${CALL} WHERE c.id = $1::bigint FOR UPDATE OF c`, [anId(b.id, 'That call')]); if (!c) missing('There is no such call.');
+  app.post('/api/calls/undo', write(async (tq, b, by, { fleet }) => {
+    const [c] = await tq(`${CALL} WHERE c.id = $1::bigint FOR UPDATE OF c`, [anId(b.id, 'That call')]); if (!c || (await notInFleet(tq, [c.person_id], dubaiIso(), fleet)).length) missing('There is no such call.');
     if (c.undone_at) clash('That call was taken back already.');
     await tq(`UPDATE driver_call SET undone_by = $2, undone_at = now(), undone_why = $3 WHERE id = $1::bigint`, [c.id, by, reason(b.why)]);
     return { sentence: `The call to ${c.name || 'this driver'} is taken back.` };

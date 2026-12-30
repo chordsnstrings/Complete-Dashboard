@@ -13850,6 +13850,22 @@ million alerts, 243,000 occupancy segments, 1.7 million fixes), the live code be
 - **An old rule outlives the frame it was written for.** `#app` still eased its columns from the sidebar of 2025, so the page
   crept to its new width while the new slide ran against it. Look for `transition` on the parent before writing a motion.
 
+### What reviewing the daily work of Operations taught — 2026-12-30
+
+- **`if (!sha) sha = await put(…)` keeps the wrong picture.** Choose a second one while the first uploads and the first one's name
+  comes back last. A form that checks itself uploads as soon as it is complete, so a signature was kept as its first stroke. Upload
+  through `keepOne` (`deposit_core.js`) only; `kept_picture` fails on any other uploader.
+- **A list narrowed to one fleet does not narrow the write beside it.** The gate puts the fleet into the address, and a route that
+  takes a driver or a row by number has to ask again: `notInFleet` (`src/person_fleet.js`), before the name is in any answer.
+- **A nought is a claim.** While a feed is behind, "nobody is late" and "every car is free" are both what no data looks like. A To do
+  source that cannot tell calls `unsure(words)`: the words stand where the number would, and the log stays quiet.
+- **The mask keeps the last signs of a value**, right for a phone number, wrong for a sentence. A field of words takes
+  `"hide": true` in the access manifest, and is then left out for whoever has the class masked.
+- **A page draws itself again when an answer it was drawn from has changed**, whoever asked: the search box over a half-written form
+  was enough. `typedHere` (`access.js`) holds it. Anything drawn over a page asks with `cache: 'no-store'`.
+- **`allow_duplicate` answers every question asked with it.** Two doubts on one entry go into one question, or the second is
+  never read.
+
 ## Where a car was on a past day: what can be proven — measured 2026-12-29
 
 Asked for 72 garage visits of August and September 2026, once; nothing was added to the app. What the next question of

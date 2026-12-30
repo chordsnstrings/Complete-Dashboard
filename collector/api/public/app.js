@@ -54,7 +54,7 @@ import { startMotion, motionView, motionEntered } from './motion.js';
    something is not shown. */
 import { mountAssistant } from './agentchat.js';
 import { who, loadWho, gated, canOpenView, closedBlock, withheldBanner, resetWithheld,
-  WithheldError, mayDraw, signOut, roleNames, previewBand, firstPage, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel, roleHome, mayExport, levelOf } from './access.js';
+  WithheldError, mayDraw, signOut, roleNames, previewBand, firstPage, installFetchGuard, closingClass, VIEW_CAP, VIEW_CAP_WHY, fleetList, allFleetsLabel, roleHome, mayExport, levelOf, typedHere } from './access.js';
 import { COHORTS } from './cohorts.js';
 /* The payout register. Separate from #receipts, which lists every figure a
    provider FILED: this one lists only the money that actually moved, on the
@@ -1392,12 +1392,16 @@ function fill(body, gen, run) {
    what the driver said lost the form under their hands, and the note with it.
    The page is asked again every two and a half seconds and drawn when the form
    is shut. What is on the screen meanwhile is older than it says, so the page is
-   told (`page:held`) and says so itself (rightnow.js). */
+   told (`page:held`) and says so itself (rightnow.js).
+   A FORM ON THE PAGE ITSELF WITH SOMETHING TYPED IN IT IS THE SAME (review, the
+   same day): the search box asked again for a car, the answer had changed, and the
+   handover being typed behind the box was drawn anew, empty. access.js typedHere
+   is that rule already, for the sign-in page and for the phone. */
 let heldTimer = null;
 const redraw = (still) => {
   clearTimeout(heldTimer);
   if (!still()) return;
-  if (formOpen()) {
+  if (formOpen() || typedHere()) {
     window.dispatchEvent(new CustomEvent('page:held'));
     heldTimer = setTimeout(() => redraw(still), 2500);
     return;

@@ -158,6 +158,8 @@ export async function renderTodo(root, param = '', said = null) {
     tilesHost.innerHTML = ''; band.append(note(`The list could not be read: ${e.message}`, 'err')); return;
   }
   if (!root.isConnected) return; tilesHost.innerHTML = '';
+  /* One that answered and cannot be sure (`say`) has its words on My shift. */
+  const lost = d.failed.filter((f) => !f.say);
   const known = (c) => (d.jobs.some((j) => j.code === c) ? c : null);
   /* A job in the address is looked at by whoever may see them all. */
   const asked = d.everybody ? known(String(param || '').toUpperCase()) : null; const kept = !d.signed_in ? known(store.get(LOOK, '')) : null;
@@ -165,7 +167,7 @@ export async function renderTodo(root, param = '', said = null) {
   /* A visitor who has not said which job he does is shown all of them. */
   const all = !d.signed_in && !look; const shown = all ? d.items : own; const whose = d.signed_in && look && !d.roles.includes(look) ? ROLE[look].name : '';
 
-  verdict(vHost, { claim: all ? `${things(shown.length)} ${isAre(shown.length)} waiting for the people who work here${shown.some((x) => x.kind === 'late') ? `, ${shown.filter((x) => x.kind === 'late').length} of them late` : ''}.` : todoLine(shown, { failed: d.failed.length, whose }) });
+  verdict(vHost, { claim: all ? `${things(shown.length)} ${isAre(shown.length)} waiting for the people who work here${shown.some((x) => x.kind === 'late') ? `, ${shown.filter((x) => x.kind === 'late').length} of them late` : ''}.` : todoLine(shown, { failed: lost.length, whose }) });
   /* Whoever runs the shift opens on it, and so does a visitor who has not said
      which job is theirs; for everybody else the four numbers of the list. */
   const shift = all || mine.some((r) => SHIFT_JOBS.includes(r));
@@ -177,8 +179,8 @@ export async function renderTodo(root, param = '', said = null) {
     { key: 'td-waiting', label: HEAD.waiting, value: n('waiting').length, sub: !n('waiting').length ? 'nothing waits' : old && old < d.day ? `the oldest is from ${dayStr(old)}` : 'no day is set for these' },
     { key: 'td-expiring', label: HEAD.expiring, value: n('expiring').length, sub: !n('expiring').length ? 'nothing runs out soon' : soon ? `the first on ${dayStr(soon)}` : 'in the next weeks' },
   ]);
-  if (d.failed.length) {
-    const w = note(`${d.failed.length === 1 ? 'One list' : `${d.failed.length} lists`} could not be read, so something may be missing here: ${d.failed.map((f) => f.label).join('; ')}.`, 'warn'); w.dataset.fx = 'keep'; w.dataset.say = 'failed';
+  if (lost.length) {
+    const w = note(`${lost.length === 1 ? 'One list' : `${lost.length} lists`} could not be read, so something may be missing here: ${lost.map((f) => f.label).join('; ')}.`, 'warn'); w.dataset.fx = 'keep'; w.dataset.say = 'failed';
     const b = el('button', 'btn', 'Read them again'); b.type = 'button'; b.onclick = () => renderTodo(root, param); band.append(w, b);
   }
   let picker = null;

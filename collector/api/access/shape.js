@@ -192,7 +192,10 @@ export function shapeBody(body, entry, levels, { fleets = null, lookup = null, r
        they do not hold the class. For what is DERIVED from a class and says less
        than it: that a licence has run out, never its number or its date. */
     if (roles.some((r) => (f.shownTo || []).includes(r))) continue;
-    const fn = l === 'M' ? maskFor(f.class) : hide;
+    /* `hide` (OPS, 2026-12-30): left out below Full, masked too. For words: the
+       mask keeps the last signs, which is right for a number and wrong for what
+       a driver said on the phone. */
+    const fn = l === 'M' && !f.hide ? maskFor(f.class) : hide;
     let touched = false;
     for (const p of f.paths || []) {
       body = transform(body, parsePath(p), (v) => {

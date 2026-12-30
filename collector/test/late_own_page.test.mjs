@@ -35,7 +35,7 @@ const T = new Date(`${day}T10:00:00+04:00`); const ago = (h) => new Date(T.getTi
 check('what was last known: the later of the two, with the day in words', lastKnown({ last_online_at: ago(13), last_booking_at: ago(20) }, T) === 'last online yesterday at 21:00' && lastKnown({ last_online_at: null, last_booking_at: ago(5) }, T) === 'last booking today at 05:00' && lastKnown({}, T) === 'not online in the last 14 days', lastKnown({ last_online_at: ago(13), last_booking_at: ago(20) }, T));
 const say = (o) => lateClaim({ grace_min: 30, known: 9, count: 0, to_call: 0, to_come: 0, waiting: 0, ...o });
 check('one, many, all rung, nobody, and nobody can be judged', say({ count: 1, to_call: 1 }).claim === '1 driver is late and not seen' && /^None rung yet/.test(say({ count: 3, to_call: 3 }).sub) && /^All of them were rung/.test(say({ count: 3 }).sub) && say({}).claim === 'Nobody is late and not seen' && say({ known: 0 }).claim === 'No driver\u2019s start time is known today');
-check('while drivers wait for the feed, an empty list is no praise', say({ waiting: 4 }).tone === null && say({}).tone === 'good');
+check('while drivers wait for the feed, an empty list does not say that nobody is late', say({ waiting: 4 }).claim === '4 drivers past their start cannot be judged yet' && say({ waiting: 4 }).tone === null && say({}).claim === 'Nobody is late and not seen' && say({}).tone === 'good', say({ waiting: 4 }));
 
 const first = await own();
 for (const [ui, width] of [['desktop', 1280], ['phone', 390]]) {

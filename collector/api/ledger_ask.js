@@ -85,10 +85,15 @@ export async function giveOrAsk(tq, b, { typeCode, amount, by, ip, dry, write })
 async function handIn(tq, b, { by, ip, dry, write }) {
   await tq('SAVEPOINT ledger_taken');
   const out = await write(tq, b, { by, ip, dryRun: dry });
-  if (out.refused || b.allow_duplicate === true || (b.settles_via || 'cash') !== 'cash') return out;
-  const t = (await takenWaiting(tq, { person: out.entry.person_id })).get(Number(out.entry.person_id)); if (!t) return out;
+  if ((out.refused && !out.duplicate) || b.allow_duplicate === true || (b.settles_via || 'cash') !== 'cash') return out;
+  /* ONE ANSWER, SO ONE QUESTION WITH BOTH FACTS (review, 2026-12-30). Where the
+     same amount stood on the account that day too, that alone was asked, and the
+     yes to it (allow_duplicate) went past the cash that waits without a word. */
+  const person = Number(out.entry?.person_id ?? b.person_id) || null; if (!person) return out;
+  const t = (await takenWaiting(tq, { person })).get(person); if (!t) return out;
   await tq('ROLLBACK TO SAVEPOINT ledger_taken');
-  return { refused: [`${out.entry.person_name}: ${takenSentence(t)}. If this is that cash, accept it at the top of Cash hand-in and do not type it again. If it is other cash, say that this is a second, separate hand-in.`],
+  const had = out.duplicate ? ` ${aed(out.duplicate.amount)} of ${out.duplicate.on} is on the account already too, saved by ${sayWho(out.duplicate.entered_by)}.` : '';
+  return { refused: [`${out.entry?.person_name || b.person_name || 'This driver'}: ${takenSentence(t)}.${had} If this is that cash, accept it at the top of Cash hand-in and do not type it again. If it is other cash, say that this is a second, separate hand-in.`],
     duplicate: { id: null, waits: true, entered_by: t.by.join(' and '), at: t.since, amount: t.amount, on: t.since } };
 }
 

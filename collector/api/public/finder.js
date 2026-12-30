@@ -17,7 +17,7 @@
    fewer left, the first of them says who has it, where it stands and offers the
    call, so the question that opened four pages needs none. A driver found by name
    has the same Call line. Who sees no phone number sees no such line. */
-import { el, esc } from './ui.js';
+import { el, esc, dayStr } from './ui.js';
 import { api, href, personAddr } from './data.js';
 import { dialable } from './ui.js';
 import { mayRing, contacts } from './reach.js';
@@ -72,8 +72,12 @@ const span = (m) => (m < 1 ? 'now' : m < 60 ? `${Math.round(m)} min ago` : m < 1
 /** What the box says of one car, as lines: [address, sign, words, small words]. Pure, for the test. */
 export function carAnswer(k, phone = null) {
   if (!k) return []; const w = k.who || {}; const out = [];
-  if (w.person_id) out.push([href('driver', personAddr(w.person_id)), 'contact', w.strength === 'strong' ? `${w.name} has it` : `${w.name}, most likely`, w.how || '']);
-  else out.push([href('vehicle', k.plate), 'contact', 'Nobody has it, as far as we know', w.how || '']);
+  /* With its day: "has it" of a signature nine days old is another thing than of this morning. */
+  const how = [w.how, w.since ? `${dayStr(w.since.slice(0, 10))} at ${w.since.slice(11, 16)}` : ''].filter(Boolean).join(', '); const sure = w.strength === 'strong';
+  const has = w.left_us ? `${w.name} had it last, and has left us` : sure ? `${w.name} has it` : `${w.name}, most likely`;
+  if (w.person_id) out.push([href('driver', personAddr(w.person_id)), 'contact', has, how]);
+  /* A name on a booking that belongs to no driver record: said, with no page to open. */
+  else out.push([href('vehicle', k.plate), 'contact', w.office ? 'The office has it' : w.name ? has : 'Nobody has it, as far as we know', how]);
   if (k.place) out.push([href('live', 'day', k.plate), 'map-pinned', k.place.name ? `Seen at ${k.place.name}` : 'Its place on the map', span(k.place.age_min)]);
   if (w.person_id && phone) out.push([`tel:${phone}`, 'phone', `Call ${w.name}`, phone]);
   return out;
@@ -104,7 +108,7 @@ export function openFinder({ mini = false, typed = '', go = false } = {}) {
     group('Drivers', pe.slice(0, MANY).flatMap((p, i) => { const a = line(href('driver', personAddr(p.person_id)), 'contact', p.name); const n = i === 0 && pe.length <= FEW && ring(p.person_id); return n ? [a, line(`tel:${n}`, 'phone', `Call ${p.name}`, n)] : [a]; }), pe.length - MANY);
     const first = ca.length && ca.length <= FEW && !ca[0].left ? ca[0].plate : null; const got = first ? known.get(first) : null;
     group('Cars', ca.slice(0, MANY).flatMap((c) => [line(href('vehicle', c.plate), 'car-front', c.plate, [c.name, c.left ? 'no longer ours' : null].filter(Boolean).join(', ')), ...(got && c.plate === first ? carAnswer(got, ring(got.who?.person_id)).map((x) => line(...x)) : [])]), ca.length - MANY);
-    clearTimeout(soon); if (first && !known.has(first)) soon = setTimeout(() => { known.set(first, null); api(`/api/cars/known?plate=${encodeURIComponent(first)}`).then((k) => { known.set(first, k); if (box && input.value === v) draw(true); }).catch(() => {}); }, ASK_MS);
+    clearTimeout(soon); if (first && !known.has(first)) soon = setTimeout(() => { known.set(first, null); api(`/api/cars/known?plate=${encodeURIComponent(first)}`, { cache: 'no-store' }).then((k) => { known.set(first, k); if (box && input.value === v) draw(true); }).catch(() => {}); }, ASK_MS);
     if (!strong) pages();
     const n = opts().length; const wait = (mayPeople && !people && !wrong.includes('drivers')) || (mayCars && !cars && !wrong.includes('cars'));
     says.textContent = [n ? '' : wait ? 'Looking.' : 'Nothing here has that name.', wrong.length ? `The list of ${wrong.join(' and ')} could not be read just now.` : ''].filter(Boolean).join(' ');

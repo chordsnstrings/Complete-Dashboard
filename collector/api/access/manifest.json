@@ -17752,14 +17752,25 @@
    "ID"
   ],
   "grain": "list",
-  "fields": [],
+  "fields": [
+   {
+    "class": "CT",
+    "hide": true,
+    "paths": [
+     "rows[].words",
+     "rows[].result",
+     "rows[].result_label",
+     "rows[].undone_why"
+    ]
+   }
+  ],
   "whole": [],
   "fleet": "param",
   "fleetRows": [],
   "fleetKey": "",
   "cap": null,
   "auditRead": false,
-  "notes": "api/reach_routes.js. The calls of a day, or of one driver in 90 days: who was called, when, by whom, what came of it. ?fleet= gives the drivers of that fleet."
+  "notes": "api/reach_routes.js. The calls of a day, or of one driver in 90 days: who was called, when, by whom, what came of it. A masked reader (the Auditor) sees that a call was made, when, to whom and by whom, and nothing of what was said: sick is a result. ?fleet= gives the drivers of that fleet."
  },
  {
   "method": "POST",

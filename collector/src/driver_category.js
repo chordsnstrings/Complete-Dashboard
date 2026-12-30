@@ -123,6 +123,9 @@ export function validateChange(body, today = dubaiToday()) {
    the cancellation the cancelled-flags judge — the one in force, or else the
    first cancellation dated ahead, even behind another scheduled change (the
    review of 2026-12-17: reading it from `nxt` alone missed that one). */
+/** Has this person left us, on `today` of the CTE below, after
+    `LEFT JOIN cur … LEFT JOIN canc …`. */
+export const LEFT_US = `coalesce(cur.category = 'cancelled' AND (canc.last_working_day IS NULL OR canc.last_working_day < (SELECT today FROM t)), false)`;
 export const CURRENT_CTE = `
   cur AS (
     SELECT DISTINCT ON (c.person_id) c.*

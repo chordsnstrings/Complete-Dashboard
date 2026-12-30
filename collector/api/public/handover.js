@@ -14,7 +14,7 @@
    or deleted. A wrong one is taken back with a reason. */
 import { el, esc, panel, note, loading, tableFrom, foldRows, countOf, verdict, glance, glanceBand, pageFoot, entity, fmt } from './ui.js';
 import { href, q, windowLabel } from './data.js';
-import { compress, putReceipt, pictureHref } from './deposit_core.js';
+import { compress, putReceipt, keepOne, pictureHref } from './deposit_core.js';
 import { read, recorder, localBox } from './garage_ui.js';
 import { excelButton } from './listexcel.js';
 import { canDo } from './access.js';
@@ -63,11 +63,11 @@ async function list(root) {
 /* ── the form ───────────────────────────────────────────────────────────── */
 function photoField(form0, label, key) {
   const pick = input(form0, label, { type: 'file', value: null, key }); pick.accept = 'image/*'; pick.setAttribute('capture', 'environment'); pick.classList.add('depfile');
-  const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says); let ready = null; let sha = null; let work = null;
+  const says = el('div', 'depnote'); says.setAttribute('role', 'status'); pick.after(says); let ready = null; let work = null; const kept = keepOne((b) => putReceipt(b, recorder(), 'car'));
   /* As in cost_ui.js proofField: send() waits for a picture still being made smaller. */
   pick.onchange = () => { const w = reading(); work = w; w.finally(() => { if (work === w) work = null; }); };
-  const reading = async () => { ready = null; sha = null; const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return; const out = await compress(f); if (!form0.isConnected) return; if (out.error) { says.className = 'depnote bad'; says.textContent = `${cap1(out.error)}.`; return; } ready = out.blob; says.textContent = 'Ready.'; };
-  return { key, async send() { await work; if (ready && !sha) { const r = await putReceipt(ready, recorder(), 'car'); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
+  const reading = async () => { ready = null; kept.touch(); const f = pick.files?.[0]; says.className = 'depnote'; says.textContent = f ? 'Reading the picture' : ''; if (!f) return; const out = await compress(f); if (!form0.isConnected || f !== pick.files?.[0]) return; if (out.error) { says.className = 'depnote bad'; says.textContent = `${cap1(out.error)}.`; return; } ready = out.blob; says.textContent = 'Ready.'; };
+  return { key, send: () => kept.send(async () => { await work; return ready; }) };
 }
 /* A signature is drawn with a finger and kept as a picture in the same store
    as every other proof: one store, one retention rule (docs/COVERAGE.md). */
@@ -76,13 +76,17 @@ const SIGN_PAPER = 'rgb(255,255,255)';
 /* `door`: whose picture it is. A driver who signs a note signs a paper of a person (people_ui.js). */
 export function signField(form0, label, key, door = null) {
   const w = field(form0, label, { key, hint: 'Sign with a finger or the mouse.' }); const c = el('canvas', 'ho-sign'); c.width = 600; c.height = 180; c.setAttribute('role', 'img'); c.setAttribute('aria-label', `${label}: draw here`); w.bind(c);
-  const g = c.getContext('2d'); let on = false; let any = false; let sha = null; const wipe = () => { g.fillStyle = SIGN_PAPER; g.fillRect(0, 0, c.width, c.height); any = false; sha = null; }; wipe();
+  const g = c.getContext('2d'); let on = false; let any = false; const kept = keepOne((x) => putReceipt(x, recorder(), door || 'car')); const wipe = () => { g.fillStyle = SIGN_PAPER; g.fillRect(0, 0, c.width, c.height); any = false; kept.touch(); }; wipe();
   const at = (e) => { const r = c.getBoundingClientRect(); return [((e.clientX - r.left) * c.width) / r.width, ((e.clientY - r.top) * c.height) / r.height]; };
   c.addEventListener('pointerdown', (e) => { on = true; c.setPointerCapture?.(e.pointerId); g.strokeStyle = '#111'; g.lineWidth = 4; g.lineCap = 'round'; g.beginPath(); g.moveTo(...at(e)); e.preventDefault(); });
-  c.addEventListener('pointermove', (e) => { if (!on) return; g.lineTo(...at(e)); g.stroke(); any = true; sha = null; });
+  c.addEventListener('pointermove', (e) => { if (!on) return; g.lineTo(...at(e)); g.stroke(); any = true; kept.touch(); });
   for (const ev of ['pointerup', 'pointercancel']) c.addEventListener(ev, () => { if (on && any) form0.dispatchEvent(new Event('input', { bubbles: true })); on = false; });
-  const b = el('button', 'btn g-act', 'Clear'); b.type = 'button'; b.onclick = wipe; c.after(b);
-  return { has: () => any, async send() { if (!any) return null; if (!sha) { const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)); const r = await putReceipt(blob, recorder(), door || 'car'); if (r.error) throw new Error(r.error); sha = r.sha256; } return sha; } };
+  const b = el('button', 'btn g-act', 'Clear'); b.type = 'button'; c.after(b);
+  /* Clear is a change like a stroke: the check of a signature that is gone goes with it. */
+  b.onclick = () => { wipe(); form0.dispatchEvent(new Event('input', { bubbles: true })); };
+  /* Not before the pen is up: half a signature is no signature. */
+  const penUp = () => new Promise((r) => { const look = () => (on && c.isConnected ? setTimeout(look, 80) : r()); look(); });
+  return { has: () => any, send: () => kept.send(async () => { await penUp(); return any ? new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)) : null; }) };
 }
 /* THE FORM FILLS ITSELF (FIX-STATUS OPSDAY, 2026-12-30; ./filled.js has the rules).
    Choosing the car asks what the app knows of it: who had it last, the count of

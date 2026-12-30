@@ -892,6 +892,9 @@ export function garageRoutes(app, { q, wrap, tx }) {
        saves a reason now, so a wrong one is put right with one press too. What was
        set today is corrected where it stands, first day and all. An older reason was
        true until yesterday: it ends there and the new one starts today. */
+    /* The page may be older than the car's return: a new reason for an outage that
+       is over would put the car out again. */
+    if (b.instead === true && !(o && !o.z)) clash(`${car.plate} is not out of service any more. Load the page again.`);
     if (o && !o.z && b.instead === true) {
       if (o.reason === reason && reason !== 'other') clash(`${car.plate} is out of service for that reason already.`);
       if (o.today || o.a === dubaiIso()) await tq(`UPDATE car_out_of_service SET reason = $2, note = $3, set_by = $4 WHERE id = $1`, [o.id, reason, say, by]);

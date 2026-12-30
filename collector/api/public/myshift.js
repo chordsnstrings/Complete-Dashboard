@@ -15,8 +15,9 @@
    NO SECOND COUNT. Every number is the line To do has already
    (api/todo_sources.js) and opens the list that line opens; a line shown here is
    not repeated further down. A list that did not answer says so in its own
-   place: a nought there would be read as "nobody is late". */
-import { el, esc, panel, note, dayStr } from './ui.js';
+   place, and so does one that cannot be sure (`say`: Uber's feed is behind): a
+   nought there would be read as "nobody is late". */
+import { el, esc, panel, note, dayStr, timeStr } from './ui.js';
 import { href, api } from './data.js';
 import { canDo, canOpenView } from './access.js';
 import { whoField, recorder, area } from './garage_ui.js';
@@ -48,12 +49,12 @@ const TILES = [
       { key, name, count, sub, to: [page, param, sub], ask, state } where state is
       'late' (something of it is late), 'open', 'none' or 'unread'. */
 export function shiftTiles({ items = [], failed = [] }, roles = []) {
-  const mine = roles.filter((r) => SHIFT_JOBS.includes(r)); const quiet = new Set(failed.map((f) => f.key));
+  const mine = roles.filter((r) => SHIFT_JOBS.includes(r)); const quiet = new Map(failed.map((f) => [f.key, f.say || 'this list could not be read']));
   return TILES.filter((t) => !mine.length || mine.some((r) => t.jobs.includes(r))).map((t) => {
     const l = t.lines.map((k) => items.find((x) => x.key === k)).filter(Boolean); const count = l.reduce((n, x) => n + x.count, 0);
     const at = l[0] ? placeOf(l[0], roles) : t.page; const base = { key: t.key, name: t.name, to: at, ask: l[0]?.ask || null, lines: t.lines };
     if (l.length) return { ...base, count, sub: t.sub(l) || '', state: l.some((x) => x.kind === 'late') ? 'late' : 'open' };
-    return quiet.has(t.list) ? { ...base, count: null, sub: 'this list could not be read', state: 'unread' } : { ...base, count: 0, sub: t.none, state: 'none' };
+    return quiet.has(t.list) ? { ...base, count: null, sub: quiet.get(t.list), state: 'unread' } : { ...base, count: 0, sub: t.none, state: 'none' };
   });
 }
 
@@ -99,23 +100,32 @@ function noteCard(n, d, { redraw, seen, late = true }) {
   spot.append(say, row); c.append(spot, under); return c;
 }
 
-/* THE END OF THE SHIFT. What is open is the list as it stands on the page, said
-   by the app; the line is the person's. */
-function endForm(host, open, { redraw, off }) {
+/* THE END OF THE SHIFT. What is open is said by the app; the line is the
+   person's. READ AGAIN WHEN THE FORM OPENS, and once more before it is saved if
+   that is a while ago (review, 2026-12-30): To do stands open all day, and the
+   next shift was handed the list of that morning, with what had been done since
+   on it and what had come up missing. Where it cannot be read, the page's own
+   list goes, and the form says from when that is. */
+const OLD_MS = 12e4;
+function endForm(host, first, { redraw, off, pick, from }) {
+  let open = first; let read = 0;
   const f = el('div', 'depform g-form ms-end'); host.append(f); f.append(el('p', 'g-formhead', 'For the next shift'));
-  const w = el('div', 'g-wide'); w.append(el('p', 'deplabel', open.length ? 'Still open, written down by the app' : 'Nothing is open.')); if (open.length) { const ul = el('ul', 'ms-then'); for (const x of open) ul.append(keep('li', esc(x.text))); w.append(ul); } f.append(w);
+  const w = el('div', 'g-wide'); f.append(w);
+  const draw = (said = '') => { w.innerHTML = ''; w.append(el('p', 'deplabel', open.length ? 'Still open, written down by the app' : 'Nothing is open.')); if (said) w.append(el('p', 'ms-by', said)); if (open.length) { const ul = el('ul', 'ms-then'); for (const x of open) ul.append(keep('li', esc(x.text))); w.append(ul); } };
+  const again = async () => { try { open = pick(await api('/api/to-do', { cache: 'no-store' })); read = Date.now(); draw(); } catch { draw(`The list could not be read again. This is what was open at ${from}.`); } };
+  draw('Reading what is open now.'); again();
   const t = area(f, 'What should they know?', { key: 'words', placeholder: 'Who called in sick, which car waits where, who promised what' }); t.maxLength = 1000;
   const chip = el('button', 'depchip', 'Nothing special'); chip.type = 'button'; chip.onclick = () => { t.value = 'Nothing special.'; t.dispatchEvent(new Event('input', { bubbles: true })); }; t.after(chip);
   whoField(f, 'Who writes it?');
   checkLine(f, { save: 'Leave the note', cancel: off, missing: () => (t.value.trim().length >= 3 ? [] : ['Write a line for the next shift.']),
-    ask: (x) => sendCost('/api/shift-notes', { ...x, words: t.value.trim(), open: open.map(({ key, text, count }) => ({ key, text, count })) }), show: (b, o) => b.append(mustRead(esc(o.sentence))), done: (o) => redraw(o.sentence) });
+    ask: async (x) => { if (Date.now() - read > OLD_MS) await again(); return sendCost('/api/shift-notes', { ...x, words: t.value.trim(), open: open.map(({ key, text, count }) => ({ key, text, count })) }); }, show: (b, o) => b.append(mustRead(esc(o.sentence))), done: (o) => redraw(o.sentence) });
   t.focus();
 }
 
 /** Draws My shift into `root`. `d` is the answer of To do, `roles` whose list is
     looked at. Returns the keys of the lines it says, so they are not said twice. */
 export async function myShift(root, d, roles, { redraw, said = null } = {}) {
-  const mine = d.items.filter((x) => !roles.length || x.owners.some((r) => roles.includes(r))); const tiles = shiftTiles(d, roles);
+  const pick = (all) => all.items.filter((x) => !roles.length || x.owners.some((r) => roles.includes(r))); const mine = pick(d); const from = timeStr(new Date()); const tiles = shiftTiles(d, roles);
   const { panel: p, body } = panel(roles.length ? 'My shift' : 'The shift now', null, 'my-shift'); root.append(p);
   if (said) { const s = note(said, 'ok'); s.dataset.fx = 'keep'; body.append(s); }
   const before = el('div', 'ms-before'); body.append(before, grid(tiles)); const foot = el('div'); body.append(foot);
@@ -129,7 +139,7 @@ export async function myShift(root, d, roles, { redraw, said = null } = {}) {
   if (notes.waiting.length) { before.append(el('h4', 'c-head', notes.waiting.length === 1 ? 'From the shift before' : `From the shifts before: ${notes.waiting.length}`)); for (const n of notes.waiting) before.append(noteCard(n, d, o)); }
   if (mayWrite()) {
     const b = el('button', 'btn', 'End my shift'); b.type = 'button'; const spot = el('div', 'td-spot'); const row = el('div', 'depactions ms-foot'); row.append(b); foot.append(row, spot); b.setAttribute('aria-expanded', 'false');
-    const off = () => { spot.innerHTML = ''; b.setAttribute('aria-expanded', 'false'); }; b.onclick = () => { if (spot.firstChild) { off(); return; } b.setAttribute('aria-expanded', 'true'); endForm(spot, mine, { redraw, off }); };
+    const off = () => { spot.innerHTML = ''; b.setAttribute('aria-expanded', 'false'); }; b.onclick = () => { if (spot.firstChild) { off(); return; } b.setAttribute('aria-expanded', 'true'); endForm(spot, mine, { redraw, off, pick, from }); };
   }
   const read = notes.rows.filter((n) => n.read_at);
   if (read.length) { const g = el('details', 'g-long'); g.append(el('summary', null, `Notes of the last 30 days (${read.length})`)); for (const n of read) g.append(noteCard(n, d, { ...o, late: false })); foot.append(g); }

@@ -311,15 +311,23 @@ const saidBy = (key, said) => SAID_BETTER.some(([mine, part]) => mine.test(key) 
 
 /* WHAT IS TRUE FOR AN HOUR. My shift (todo.js) opens on these two, so the list
    on the page has them; the e-mail of 7:30 does not: "nine drivers are late" is
-   wrong by the time it is read. */
+   wrong by the time it is read.
+   A NOUGHT IS ONLY SAID WHERE EVERYBODY COULD BE LOOKED AT (review, 2026-12-30).
+   With Uber's feed two hours behind, every driver past their start waits for it
+   (api/late_own.js), the count is 0, and My shift said "nobody is past their own
+   start". `unsure` throws the sentence that is true instead; the line is then
+   among those that did not answer, with these words for its place. */
+const unsure = (words) => { throw Object.assign(new Error(words), { say: words }); };
 export const NOW = Object.freeze([
   ['late_now', 'Drivers late against their own start', async ({ q, fleet, now }) => {
     const d = await lateNow(q, { fleet, now }); const quiet = d.rows.filter((r) => !r.called).length;
-    return [{ key: 'late_now', kind: 'late', count: d.count, owners: ['OPS', 'DSP'], href: ['online-time'], due: null, oldest: null, note: quiet ? `${N(quiet)} nobody has called yet` : 'all of them were called',
-      text: `${say(d.count, 'driver is', 'drivers are')} past their own start and not seen yet${quiet ? `, and nobody has called ${quiet === d.count ? (d.count === 1 ? 'them' : 'any of them') : `${N(quiet)} of them`}` : ''}.` }];
+    if (!d.count && d.waiting) unsure(`${say(d.waiting, 'driver', 'drivers')} past their start cannot be judged yet`);
+    if (!d.count && !d.known) unsure('no driver\u2019s start time is known today');
+    return [{ key: 'late_now', kind: 'late', count: d.count, owners: ['OPS', 'DSP'], href: ['online-time'], due: null, oldest: null, note: `${quiet ? `${N(quiet)} nobody has called yet` : 'all of them were called'}${d.waiting ? `, ${N(d.waiting)} more cannot be judged yet` : ''}`,
+      text: `${say(d.count, 'driver is', 'drivers are')} past their own start and not seen yet${quiet ? `, and nobody has called ${quiet === d.count ? (d.count === 1 ? 'them' : 'any of them') : `${N(quiet)} of them`}` : ''}.${d.waiting ? ` ${say(d.waiting, 'more', 'more')} past their start cannot be judged yet.` : ''}` }];
   }],
-  ['free_cars', 'Cars free now', async ({ q, fleet, today }) => {
-    const d = await freeCars(q, { fleet, today });
+  ['free_cars', 'Cars free now', async ({ q, fleet, today, now }) => {
+    const d = await freeCars(q, { fleet, today, now }); if (d.behind) unsure(`not known: Uber\u2019s bookings are read up to ${d.behind}`);
     return [{ key: 'free_cars', kind: 'waiting', count: d.count, owners: ['OPS', 'DSP'], href: ['shift-plan'], ask: { cars: d.plan ? 'free' : 'idle' }, due: null, oldest: null, note: d.plan ? 'can go out, nobody on the plan today' : 'can go out, no driver since yesterday began',
       text: d.plan ? `${say(d.count, 'car', 'cars')} can go out today and ${d.count === 1 ? 'has' : 'have'} nobody on the plan.` : `${say(d.count, 'car', 'cars')} can go out and had no driver since yesterday began.` }];
   }],
@@ -330,8 +338,9 @@ const limited = (work, ms) => new Promise((ok, bad) => {
   work.then((v) => { clearTimeout(t); ok(v); }, (e) => { clearTimeout(t); bad(e); });
 });
 
-/** Everything to do. { day, items, failed: [{ key, label, why }], asked, ms }.
-    `why` is for the log; a reader is given the label. */
+/** Everything to do. { day, items, failed: [{ key, label, why, say }], asked, ms }.
+    `why` is for the log; a reader is given the label. `say` stands on a line that
+    answered and could not be sure: the reader's words for its place. */
 export async function collectTodo(q, { now = new Date(), today = dubaiIso(now), fleet = null, sources = SOURCES, parts = PARTS, live = false, limitMs = LIMIT_MS, allMs = ALL_MS, times = null } = {}) {
   const t0 = Date.now(); const thisMonth = `${today.slice(0, 7)}-01`; const month = `${plus(thisMonth, -1).slice(0, 7)}-01`;
   /* The cash of the whole company, read once for the two lines that need it. */
@@ -343,7 +352,7 @@ export async function collectTodo(q, { now = new Date(), today = dubaiIso(now), 
     for (;;) {
       const i = next; next += 1; if (i >= jobs.length) return; const j = jobs[i]; const left = allMs - (Date.now() - t0); const t = Date.now();
       if (left <= 0) { failed.push({ key: j.key, label: j.label, why: 'the list took too long before this was asked' }); continue; }
-      try { got.set(j, (await limited(Promise.resolve().then(j.run), Math.min(limitMs, left)) || []).map((x) => clean(x, j.key)).filter(Boolean)); } catch (e) { failed.push({ key: j.key, label: j.label, why: String(e?.message || e).slice(0, 200) }); }
+      try { got.set(j, (await limited(Promise.resolve().then(j.run), Math.min(limitMs, left)) || []).map((x) => clean(x, j.key)).filter(Boolean)); } catch (e) { failed.push({ key: j.key, label: j.label, why: String(e?.message || e).slice(0, 200), ...(e?.say ? { say: String(e.say) } : {}) }); }
       times?.push([j.key, Date.now() - t]);
     }
   };

@@ -10076,6 +10076,23 @@ out and seen to fail.
 | **Cash Operations takes from a driver** (cap `cash.take`), accepted or sent back by Accounts (`cash.record`), never by the person who took it. Nothing counts until then; the driver's row says what waits. Accepted, it is on the driver's account from the day it was taken and in the office cash box from the day it was accepted. An open one holds the month close and the last money of a driver who leaves | `api/cash_taken.js` (where it is kept and why), `api/cash_taken_routes.js`, `api/public/cashtaken.js`, `ledger_ask` | `test/cash_taken.test.mjs`, `test/cash_taken_page.test.mjs`; 25 rounds on a real Postgres of recording, accepting and taking back at once: 151 accepted rows, 151 ledger entries, equal to the fils |
 | **Why a car stands** is one press on its row, and a wrong press is put right with one more. Enter in the search of Cash of one day goes to the amount | `api/public/offroad.js`, `api/garage_routes.js` `instead`, `api/public/cashday.js` | `test/offroad_buttons.test.mjs`, `test/cash_pages.test.mjs` |
 
+**Found by the review of 2026-12-30** (one reader who had not built it, with the real routes and a real browser), and put right before
+anything went live:
+
+| what was wrong | now | proof |
+|---|---|---|
+| Two pictures chosen one after the other: the first one's upload came back last and was the one kept. A signature on a form that checks itself was kept as its first stroke | one upload at a time for each picture, and what is kept is what is on the screen (`deposit_core.js` keepOne, used by every form with a picture or a signature) | `test/kept_picture.test.mjs` |
+| With Uber's feed behind, every driver past their start waits for it, the count was 0, and My shift said "nobody is past their own start" | the tile says how many cannot be judged yet, or that no start time is known | `test/late_own.test.mjs`, `test/late_own_page.test.mjs`, `test/todo_page.test.mjs` |
+| Somebody who may see one fleet could write down a call for, and text, a driver of the other fleet by number, and the refusal of a cash row gave the name | asked in one place (`src/person_fleet.js` notInFleet); no name in the answer | `test/reach_routes.test.mjs` section 3, `test/shift_texts_desk.test.mjs` section 6 |
+| The search box asked for a car, the answer had changed, and the form behind the box was drawn anew, empty | the box asks fresh; no page draws itself again over a form somebody has typed in (`app.js` redraw, `access.js` typedHere) | `test/reach_page.test.mjs` section 7 |
+| "The office has it" of a car somebody booked trips with since, on an account that is on no driver record; "has it" of a driver who left | the name on the booking, marked likely; "had it last, and has left us"; the day and the time beside it | `test/reach_routes.test.mjs` section 3, `test/reach_page.test.mjs` section 7 |
+| A page older than a car's return could put it out of service again | refused, load the page again | `test/garage_routes.test.mjs` |
+| The note for the next shift carried the list from when the page was opened | read again when the form opens and before it is saved; if it cannot be read, the form says from when the list is | `test/todo_page.test.mjs` section 2b |
+| The Auditor, whose contact details are masked, read what drivers said on the phone; masked, the last letters of it | left out (`hide` in the access manifest, `api/access/shape.js`): that a call was made, when and by whom stays | `test/reach_routes.test.mjs` section 5 |
+| A car a driver signed for and has not given back counted as free after a day without bookings; with Uber's bookings days old every car was free | not free while the driver works here; the count is not shown while the bookings are over a day old | `test/todo_routes.test.mjs` section 3b |
+| Cash typed at the desk: "Yes, a second one" for the same amount also went past the cash that waits for Accounts, unsaid | one question with both facts | `test/cash_taken.test.mjs` section 7 |
+| A box the app had filled, touched and left as it was, kept the first car's number when the car was changed | still the app's, so it changes with the car | `test/filled_forms.test.mjs` section 1 |
+
 Found on the way, and true of every form that checks itself: **the first press on Save was lost when typing was the last thing done.** A
 box that was typed in fires `change` when it is left, the press on Save leaves it, and the change cleared the button being pressed.
 COVERAGE has the trap.

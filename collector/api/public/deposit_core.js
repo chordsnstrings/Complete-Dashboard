@@ -109,6 +109,39 @@ export async function putReceipt(blob, by, door = 'cash') {
   return j;
 }
 
+/* THE PICTURE THAT IS KEPT IS THE ONE ON THE SCREEN (review of 2026-12-30).
+   A form uploads its picture once and remembers the store's name for it. Every
+   form did that with `if (!sha) sha = (await putReceipt(…)).sha256`, and the
+   answer to a FIRST picture, arriving after a second one was chosen, put the
+   first one's name back: the car's front was saved as the picture somebody had
+   just replaced, and a signature as its first stroke, because a form that checks
+   itself sends while the hand is still drawing. Measured with an upload of 0.9 s:
+   wrong every time.
+   `touch()` when what is on the screen changes. `send(get)` uploads what `get()`
+   gives and answers with its name, and begins again when it was touched meanwhile;
+   null where there is nothing to send. It throws what the store said. */
+export function keepOne(put) {
+  let turn = 0; let sha = null; let last = null;
+  return {
+    touch() { turn += 1; sha = null; last = null; },
+    get sha() { return sha; },
+    /** What the store said of it: that it holds the picture already, and where it is used. */
+    get last() { return last; },
+    async send(get) {
+      for (;;) {
+        if (sha) return sha;
+        const at = turn; const what = await get();
+        if (at !== turn) continue;
+        if (!what) return null;
+        const r = await put(what);
+        if (at !== turn) continue;
+        if (r.error) throw Object.assign(new Error(r.error), { said: r });
+        last = r; sha = r.sha256; return sha;
+      }
+    },
+  };
+}
+
 /** Preview or record an entry. `commit` false is the dry run, which is the
  *  server's default and is stated explicitly here so a reader of this file does
  *  not have to know that. */

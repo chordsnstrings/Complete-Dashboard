@@ -48,7 +48,7 @@ import { TAKEN, TAKEN_OPEN, TAKEN_KIND, BACK_OPEN, BACK_DAYS } from './cash_take
 import { STANDING, cashHeld, HELD_DAYS } from './cash_held.js';
 import { closedMonthRefusal } from './period_lock.js';
 import { signedInActor, refuseOwn } from './access/actor.js';
-import { inFleetSql } from '../src/person_fleet.js';
+import { inFleetSql, notInFleet, NOT_THIS_FLEET } from '../src/person_fleet.js';
 import { sayWho } from './cost_statement.js';
 import { dubaiToday, daysBack } from '../src/card_notes.js';
 import { dubaiIso } from '../src/util.js';
@@ -73,7 +73,7 @@ export function cashTakenRoutes(app, { q, wrap, tx }) {
   const alone = (tq) => tq(`SELECT pg_advisory_xact_lock(hashtext('ledger_ask'))`);
   const moment = (v) => { if (blank(v)) return new Date(); const s = String(v).trim(); const t = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) ? new Date(`${s}:00+04:00`) : new Date(s);
     if (Number.isNaN(t.getTime())) no('When you took it must be a real date and time.'); if (t.getTime() > Date.now() + 5 * 6e4) no('When you took it cannot be in the future.'); return t; };
-  const ofFleet = async (tq, person, fleet) => { if (!fleet) return true; const [r] = await tq(`SELECT ${inFleetSql('$1::bigint', '$2', '$3')} AS yes`, [person, dubaiToday(), fleet]); return r.yes === true; };
+  const ofFleet = async (tq, person, fleet) => !(await notInFleet(tq, [person], dubaiToday(), fleet)).length;
 
   app.get('/api/cash/taken', read(async (req) => {
     const today = dubaiToday(); const fleet = req.query.fleet ? String(req.query.fleet) : null; const me = signedInActor(req);
@@ -90,7 +90,7 @@ export function cashTakenRoutes(app, { q, wrap, tx }) {
 
   app.post('/api/cash/taken', write(async (tq, b, by, { fleet, ip }) => {
     const p = await personOf(tq, b.person_id); const amount = money(b.amount, 'The amount'); const at = moment(b.taken_at); const on = dubaiIso(at);
-    if (!await ofFleet(tq, p.id, fleet)) no(`${p.name} does not drive for this fleet.`);
+    if (!await ofFleet(tq, p.id, fleet)) no(NOT_THIS_FLEET);
     const words = text(b.note, 'The note', 300); const sha = blank(b.receipt_sha) ? null : String(b.receipt_sha).trim().toLowerCase(); const none = text(b.no_proof_why, 'The reason', 300);
     if (!sha && (!none || none.length < 3)) no('Add a picture of the receipt or of the signed paper, or say why there is none.', { needs: 'picture' });
     if (sha) { const [pic] = await tq(`SELECT 1 AS x FROM driver_ledger_receipt WHERE sha256 = $1`, [sha]); if (!pic) no('The picture did not arrive. Add it again.'); }
@@ -100,9 +100,11 @@ export function cashTakenRoutes(app, { q, wrap, tx }) {
        people, or by one whose first answer was lost. */
     if (b.allow_duplicate !== true) {
       const [has] = await tq(`SELECT a.entered_by AS by, ${DXB('a.entered_at')} AS at FROM ledger_ask a WHERE ${TAKEN_OPEN('a')} AND a.person_id = $1 AND a.amount = $2::numeric AND a.effective_on = $3::date ORDER BY a.id DESC LIMIT 1`, [p.id, amount, on]);
-      if (has) clash(`${aed(amount)} from ${p.name} for that day already waits for Accounts. ${sayWho(has.by)} recorded it at ${has.at}.`, { duplicate: true });
+      const already = []; if (has) already.push(`${aed(amount)} from ${p.name} for that day already waits for Accounts. ${sayWho(has.by)} recorded it at ${has.at}.`);
       const [desk] = await tq(`SELECT l.entered_by AS by, ${DXB('l.entered_at')} AS at FROM driver_ledger l WHERE l.person_id = $1 AND l.type_code = '${TAKEN_KIND}' AND ${STANDING('l')} AND abs(l.amount) = $2::numeric AND l.effective_on = $3::date ORDER BY l.id DESC LIMIT 1`, [p.id, amount, on]);
-      if (desk) clash(`${aed(amount)} from ${p.name} for that day is on their account already. ${sayWho(desk.by)} recorded it at ${desk.at}.`, { duplicate: true });
+      if (desk) already.push(`${aed(amount)} from ${p.name} for that day is on their account already. ${sayWho(desk.by)} recorded it at ${desk.at}.`);
+      /* Both are said before the one answer that goes past them. */
+      if (already.length) clash(already.join(' '), { duplicate: true });
     }
     const note = `${words || 'Cash taken from the driver by Operations'}${sha ? '' : `. No picture: ${none}`}`;
     const [row] = await tq(`INSERT INTO ledger_ask (person_id, person_name, type_code, amount, effective_on, settles_via, note, receipt_sha, body, limit_aed, entered_by, entered_ip)
@@ -118,7 +120,7 @@ export function cashTakenRoutes(app, { q, wrap, tx }) {
           a.approved_by, a.refused_by, a.refused_why, a.entry_id::int AS entry_id, (SELECT r.no::int FROM cash_receipt r WHERE r.entry_id = a.entry_id) AS receipt_no
         FROM ledger_ask a LEFT JOIN driver d ON d.id = a.person_id WHERE ${TAKEN('a')} AND a.id = ANY($1::bigint[]) ORDER BY a.id FOR UPDATE OF a`, [ids]);
     if (rows.length !== ids.length) missing(ids.length === 1 ? 'There is no such cash on the list. Open the page again.' : 'One of these is not on the list any more. Open the page again.');
-    if (fleet) for (const r of rows) if (!await ofFleet(tq, r.person_id, fleet)) no(`${r.name} does not drive for this fleet.`);
+    if (fleet) for (const r of rows) if (!await ofFleet(tq, r.person_id, fleet)) no(NOT_THIS_FLEET);
     return rows;
   };
   /* Summed in fils: 0.10 and 0.20 are 0.30 here. */
