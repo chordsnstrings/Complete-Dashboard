@@ -14066,3 +14066,9 @@ January `leave_service`, `pay_by_hand` and `pay_known` (they pay "last month", a
 `driver_glance` and `garage_pages` (a day of another year is written with its year). All ten hold on any date now. Two rules for the next one: a test whose
 people left "four days ago" starts with `import './clock_midmonth.mjs'`, and a test that pays December 2026 gives it a rule version of its own, as
 `mock_pay.mjs` does.
+
+## `waitForLoadState('networkidle')` waits once — 2026-12-31
+
+Belongs with "Traps that have cost time more than once". In a browser test it is a state of the page's FIRST load. After a press it answers at once, so
+"wait until the network is quiet, then half a second" is half a second, and fails when the machine is busy. Count the requests instead, as
+`test/leavers_page.test.mjs` settle does. To tell a late answer from a fault in the page, hold every answer to a press back by 0.9 s (`context.route`) and run it.

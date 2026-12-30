@@ -10223,6 +10223,10 @@ checks, as before: a role left in this cluster, and a file of real trips that is
 `test/forecast_yoy.test.mjs` section 7 makes a month's last and first day on any date; each of the six changes taken out makes its own check fail. The file was run
 with the clock on 15 and 31 December, 1 and 31 January and 2 February.
 
+After the month fix the 181 browser and database files ran again on `17a99fb`: 8,374 checks, one failing, `leavers_page` "approved: the payment is next". The test,
+not the page: after a press it waited half a second and no more. It waits for the answers now; with every answer to a press made 0.9 s late the old wait fails
+and the new one passes 33 of 33.
+
 **A test run alone can fail for the mock's sake:** `phone_render.test.mjs` read two empty screens on a mock just started. `mockapi.mjs` stands still for
 about 9 s on the first question about a person, while it builds its data; in the full suite an earlier test has asked. Ask one question first
 (`/api/driver-notes?person=401`), then run it: 8 of 8.
