@@ -51,7 +51,7 @@ import { EVERYBODY, readLate, lateClaim, drawLate, lateRest, keepLate, ownStart 
 import { parseParam, pageHref, listUrl, watchUrl, parseSpans, HOTEL_WORD, shortDay as lpDay, spanWords as lpSpan, pts as lpPts } from '../lowperf.js';
 import { reach } from '../reach.js';
 import { focusSwitch } from './focus-m.js';
-import { isTesla, maySend, teslaControl, teslaQuick } from '../tesla_quick.js';
+import { isTesla, maySend, teslaControl, teslaLine, teslaQuick } from '../tesla_quick.js';
 import { carsOf, countsOf, feedsDown, downWhy, ageText, byState, noPlaceWhy, untracked, FRESH_MIN } from '../live_model.js';
 import { safetyOf, timesFleet, typeMakes, typeLabel } from '../safety_model.js';
 import { unitFor } from '../metric_unit.js';
@@ -1020,6 +1020,7 @@ async function live(deck, ctx) {
 
   deck.append(el('p', 'm-sec', 'Every car'));
   const list = [...cars].sort(byState);
+  const line = teslaLine(ctl, list.map((c) => c.plate)); if (line) deck.append(line);
   const vehRows = rows(deck, list.map((c) => row({
     title: c.plate,
     /* How old the position is, on every row: a place without its age reads as
@@ -1040,7 +1041,7 @@ async function live(deck, ctx) {
     const c = list[i]; rowMark(r, c.source || 'uber'); r.classList.add('wrapsub');
     const w = el('div', 'lv-car'); r.replaceWith(w); w.append(r);
     if (c.driver) w.append(el('div', 'lv-who', `<span>${esc(c.driver)}${c.driverDay && String(c.driverDay).slice(0, 10) < dubaiDay() ? ` <span class="dim">as of ${esc(dayStr(c.driverDay))}</span>` : ''}</span>${reach({ person: c.person, account: c.driverId, name: c.driver, about: 'live' })}`));
-    if (isTesla(ctl, c.plate)) w.append(el('div', 'lv-tesla', teslaQuick(c.plate)));
+    if (!line && isTesla(ctl, c.plate)) w.append(el('div', 'lv-tesla', teslaQuick(c.plate)));
   });
   if (maySend() && !ctl) deck.append(el('p', 'm-cap', 'Whether the Teslas can be controlled could not be read, so Lock, Find and Cool are not here now.'));
 }

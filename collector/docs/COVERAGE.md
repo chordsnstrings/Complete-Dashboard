@@ -14016,3 +14016,12 @@ Save leaves it: the `change` comes first, and a form that takes its own answer a
 press does nothing, the second saves, and nobody reports it as a fault. Since a form checks itself (`api/public/cost_ui.js` checkLine) every form had it. A
 text box has said everything with its last `input`; only a list, a tick or a file says something new with `change`. Test it with typing as the LAST thing done
 before the press: Playwright's `fill()` on another field in between hides it.
+
+**TRAP: a page that reads through `api()` right after its own save draws itself twice.** The browser's old copy is painted first and
+the page draws itself again when the new answer comes, so the sentence "Saved" is gone before it is read, and for a moment the row that
+was just answered is back with its button. After a save, read with `api(path, { method: 'GET' })`, which goes past the kept copy
+(`api/public/cashtaken.js`, 2026-12-30).
+
+**What the trackers' counters are, measured 2026-12-30.** CABMAN sends a counter for 50 cars (33 of them read within a day) and FMS for 85
+(67). Neither has been compared with a dashboard: nobody has typed a car's kilometers yet. `api/km_trackers.js` keeps a tracker closed
+until ten cars agree within 50 km.

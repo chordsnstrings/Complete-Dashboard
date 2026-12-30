@@ -61,10 +61,12 @@ const T0 = teslas.at(-1).plate;
   await page.locator('.tq-pane [data-go="horn"]').click(); await page.waitForTimeout(400); check('agreed to, it is sent, and says that it was agreed to', P.sent.at(-1)[1].action === 'horn' && P.sent.at(-1)[1].agreed === true, P.sent.at(-1)); check('nothing was thrown', P.errs.length === 0, P.errs); await P.close();
 }
 {
-  const P = await open(); await P.go(); check('nobody signed in: the row says to sign in, and there is no button that cannot be used', /^Sign in to lock, find or cool it\.$/.test(await P.words(quick(T0))) && await P.page.locator('.tq-do').count() === 0, await P.words(quick(T0)));
-  await P.page.locator(`${quick(T0)} button`).click(); await P.page.waitForTimeout(500); check('Sign in opens the sign-in page', /sign/i.test(P.page.url()), P.page.url()); await P.close();
-  setMockControl({ on: false }); const O = await open({ role: 'OWN' }); await O.go(); check('control switched off: said on the row, no button', /Control is turned off/.test(await O.words(quick(T0))) && await O.page.locator('.tq-do').count() === 0, await O.words(quick(T0))); await O.close(); setMockControl({ on: true });
-  const role = ROLES.find((r) => ![...r.caps].includes('tesla.control') && r.levels.LOC && r.levels.VEH)?.code; const V = await open({ role }); await V.go().catch(() => {}); check(`a role that may not control a Tesla (${role}) sees none of it`, await V.page.locator('tesla-quick').count() === 0 && !/Sign in to lock/.test(await V.words('#view')), await V.words(L)); await V.close();
+  const once = async (X, label, want) => check(label, want.test(await X.words('.tq-all')) && await X.page.locator('.tq-all').count() === 1 && await X.page.locator(`tesla-quick, .tq-do`).count() === 0 && !/\bTesla\b/.test(await X.words(`${L} thead`)), [await X.words('.tq-all'), await X.page.locator('tesla-quick').count(), await X.words(`${L} thead`)]);
+  const P = await open(); await P.go(); await once(P, 'nobody signed in: said once above the list, with no column and no button that cannot be used', /^Sign in to lock, find or cool a Tesla\.$/);
+  await P.page.locator('.tq-all button').click(); await P.page.waitForTimeout(500); check('Sign in opens the sign-in page', /sign/i.test(P.page.url()), P.page.url()); await P.close();
+  setMockControl({ on: false }); const O = await open({ role: 'OWN' }); await O.go(); await once(O, 'control switched off: the same, once', /Control is turned off/); await O.close();
+  const M = await open({ role: 'OWN', width: 390, phone: true }); await M.go(); check('and on the phone', /Control is turned off/.test(await M.words('.tq-all')) && await M.page.locator('.tq-all').count() === 1 && await M.page.locator('tesla-quick').count() === 0, await M.words('.tq-all')); await M.close(); setMockControl({ on: true });
+  const role = ROLES.find((r) => ![...r.caps].includes('tesla.control') && r.levels.LOC && r.levels.VEH)?.code; const V = await open({ role }); await V.go().catch(() => {}); check(`a role that may not control a Tesla (${role}) sees none of it`, await V.page.locator('tesla-quick, .tq-all').count() === 0 && !/Sign in to lock/.test(await V.words('#view')), await V.words(L)); await V.close();
 }
 
 console.log('\n3. on the phone');
@@ -81,7 +83,7 @@ console.log(`\n${pass} passed, ${fail} failed`); await browser.close(); srv.clos
      · app.js redraw(), `if (formOpen())` off                  section 1: the open form is gone after a refresh, and nothing says why (2)
      · data.js BUSY without `[data-hold]`                       section 2 stops: the answer of a Tesla is gone before it is read
      · rightnow.js, `page:held` not listened to                 section 1: the list does not say how old it is
-     · tesla_quick.js whyStopped(), the signed-in line off      section 2: three buttons that cannot be used
+     · tesla_quick.js stoppedForAll(), the signed-in line off   section 2: buttons that cannot be used
      · … the switched-off line off                              section 2: the same while control is off
      · … maySend() always true                                  section 2: a role without the right sees them
      · … the horn sent without its question                     section 2: "asks first"

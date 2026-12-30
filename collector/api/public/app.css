@@ -4320,7 +4320,8 @@ button.rc-told{min-height:28px;cursor:pointer;text-decoration:underline;text-und
 .tq-do{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border:1px solid var(--rule-strong);background:var(--surface);color:var(--ink);font:inherit;font-size:var(--t5);line-height:1;white-space:nowrap;cursor:pointer}
 .tq-do:hover{border-color:var(--ink)}
 .tq-do:disabled{opacity:.45;cursor:not-allowed}
-.tq-why{display:inline-block;max-width:26ch;font-size:var(--t5);line-height:1.4;color:var(--grey-strong);white-space:normal}
+.tq-all .tq-why{display:inline;font-size:inherit;max-width:none}
+.tq-why{display:inline-block;min-width:16ch;max-width:26ch;font-size:var(--t5);line-height:1.4;color:var(--grey-strong);white-space:normal}
 .tq-in{padding:0;border:0;background:none;font:inherit;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .tq-pane{text-align:left;white-space:normal}
 /* The list is wider than the page: a form under a row stays where it can be read,

@@ -35,15 +35,25 @@ export const teslaControl = () => {
 /** Is this plate a Tesla on our account? `c` is what teslaControl() answered. */
 export const isTesla = (c, plate) => !!c?.cars?.some((x) => x.plate === plate);
 
-/** Why nothing can be sent to this car from here, or null. The person comes last:
-    signing in to a car that takes no command is a wasted walk. */
-export function whyStopped(c, car, person = who) {
+/** Why nothing can be sent to any car from here, or null. These four are the same
+    for the whole fleet: written on every row they were 72 times one sentence, in a
+    column nobody could press (OPSDAY, 2026-12-30). So a list says it once, above
+    itself (teslaLine), and draws no column. The person comes last: signing in to
+    a control that is switched off is a wasted walk. */
+export function stoppedForAll(c, person = who) {
   if (!c.on) return { code: 'off', html: `Control is turned off. <a class="lnk" href="${href('tesla-control')}">Tesla control</a>` };
   if (!c.key.ok) return { code: 'key', html: esc(c.key.why) };
-  if (c.spent.usd >= c.limit_usd) return { code: 'limit', html: `This month’s limit is reached. <a class="lnk" href="${href('tesla-control')}">Tesla control</a>` };
-  if (!car.can) return { code: car.code || 'car', html: esc(car.why) };
-  if (!person.signedIn) return { code: 'signin', html: 'to lock, find or cool it.' };
+  if (c.spent.usd >= c.limit_usd) return { code: 'limit', html: `This month\u2019s limit is reached. <a class="lnk" href="${href('tesla-control')}">Tesla control</a>` };
+  if (!person.signedIn) return { code: 'signin', html: 'to lock, find or cool a Tesla.' };
   return null;
+}
+/** The same for one car: what holds for all, or what is wrong with this one. */
+export const whyStopped = (c, car, person = who) => stoppedForAll(c, person) || (car.can ? null : { code: car.code || 'car', html: esc(car.why) });
+const sayWhy = (stop) => { const s = el('span', 'tq-why', stop.html); s.dataset.why = stop.code; if (stop.code === 'signin') { const b = el('button', 'tq-in', 'Sign in'); b.type = 'button'; b.onclick = () => toSignIn(); s.prepend(b, ' '); } return s; };
+/** The one line above a list with Teslas in it, or null when they can be used. */
+export function teslaLine(c, plates) {
+  const stop = c && plates.some((p) => isTesla(c, p)) ? stoppedForAll(c) : null; if (!stop) return null;
+  const p = el('p', 'cap tq-all'); if (stop.code !== 'signin') p.append('Lock, Find and Cool on a Tesla: '); p.append(sayWhy(stop)); return p;
 }
 const BUTTONS = [['lock', 'Lock'], ['flash', 'Find'], ['cool_on', 'Cool']];
 
@@ -62,7 +72,7 @@ class TeslaQuick extends Base {
     this.plate = this.getAttribute('plate'); let c; try { c = await teslaControl(); } catch { this.innerHTML = '<span class="tq-why">Whether it can be controlled could not be read.</span>'; return; }
     if (!this.isConnected) return; const car = c.cars.find((x) => x.plate === this.plate); this.innerHTML = ''; if (!car) { this.hidden = true; return; }
     const stop = whyStopped(c, car);
-    if (stop) { const s = el('span', 'tq-why', stop.html); s.dataset.why = stop.code; if (stop.code === 'signin') { const b = el('button', 'tq-in', 'Sign in'); b.type = 'button'; b.onclick = () => toSignIn(); s.prepend(b, ' '); } this.append(s); return; }
+    if (stop) { this.append(sayWhy(stop)); return; }
     const row = el('span', 'tq-b'); this.btns = [];
     for (const [code, label] of BUTTONS) { const b = el('button', 'tq-do', label); b.type = 'button'; b.dataset.act = code; b.title = `${ACTION[code].label}. A car that sleeps is woken first.`; b.setAttribute('aria-label', `${ACTION[code].label}: ${this.plate}`); b.onclick = () => this.fire(ACTION[code]); this.btns.push(b); row.append(b); }
     this.append(row);

@@ -23,7 +23,7 @@ import { OPS } from './terms.js';
 import { answer } from './answers.js';
 import { mustRead } from './cost_ui.js';
 import { reach } from './reach.js';
-import { isTesla, maySend, teslaControl, teslaQuick } from './tesla_quick.js';
+import { isTesla, maySend, teslaControl, teslaLine, teslaQuick } from './tesla_quick.js';
 import { asideSay, carsOf, countsOf, byFeed, byState, rankOf, feedsDown, downWhy, noPlaceWhy, oldPlace, ageText, stateLabel, jobOf, jobLabel, jobMinutes, JOBS,
   FRESH_MIN, MOVING_KMH, untracked } from './live_model.js';
 import { RIGHT_NOW_TABS } from './pagemeta.js';
@@ -111,7 +111,8 @@ async function theList(root) {
   /* Plates the tracker retired are a plain fact; a list that could not be read is a warning. */
   if (aside) p.body.append(asideLost ? note(aside, 'warn') : mustRead(esc(aside)));
   if (!cars.length) { p.body.append(mustRead(`No feed reports any car right now. Positions come from the FMS and CABMAN trackers. <a class="lnk" href="${href('sources')}">Which feeds are answering</a>`)); pageFoot({ basis: null, colophon: ['Fleet right now'] }, root); return; }
-  carsTable(p.body, cars, ctl);
+  const line = teslaLine(ctl, cars.map((c) => c.plate)); if (line) p.body.append(line);
+  carsTable(p.body, cars, line ? null : ctl);
   if (teslas && !ctl) p.body.append(mustRead('Whether the Teslas can be controlled could not be read, so Lock, Find and Cool are not here now.'));
   p.body.append(mustRead(`Positions come from the FMS and CABMAN trackers, and driver status from Uber. Each feed is read every few minutes. Moving means above ${MOVING_KMH} km/h.`));
 

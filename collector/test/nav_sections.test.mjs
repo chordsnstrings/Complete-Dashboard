@@ -113,7 +113,7 @@ const MENU = {
   Finance: ['Income Statement', 'Revenue by platform', 'Revenue per car and driver', 'Charging', 'Driver pay', 'Pay run', 'Salik', 'Vehicle costs', 'Profit per car', 'Cars sold', 'Profit per driver', 'Revenue in detail',
     'Where the money is', 'How riders paid', 'Hotel and corporate accounts', 'Hotel invoices', 'End of service', 'Advances',
     'Settlements received', 'Payout check', 'Provider statements', 'Audit trail', 'Bank match', 'Month close'],
-  Record: ['Cash hand-in', 'Cash of one day', 'Office cash box', 'Advance or deduction', 'Monthly payroll', 'Recovered trip', 'Hotel invoice', 'Hotel payment', 'Opening cash balances', 'Add drivers', 'Advance limit', 'Payroll and Salik totals', 'Salik statement', 'Add a car', 'Car file', 'Cost or supplier bill', 'Fine', 'Import a sheet', 'What is missing'],
+  Record: ['Cash hand-in', 'Take cash for Accounts', 'Cash of one day', 'Office cash box', 'Advance or deduction', 'Monthly payroll', 'Recovered trip', 'Hotel invoice', 'Hotel payment', 'Opening cash balances', 'Add drivers', 'Advance limit', 'Payroll and Salik totals', 'Salik statement', 'Add a car', 'Car file', 'Cost or supplier bill', 'Fine', 'Import a sheet', 'What is missing'],
   Drivers: ['Drivers', 'Headcount and status', 'Joiners and leavers', 'Leaving drivers', 'Top earners', 'Below target', 'Week on week', 'Category', 'Pay rules', 'Leave', 'Contracts', 'Warnings and notes', 'Drivers\u2019 questions',
     'Online Hours', 'Late starts', 'Cancellations', 'SMS log', 'Send a text'],
   Fleet: ['Fleet right now', 'Cars', 'Off the road', 'Garage', 'Service due', 'Spare parts', 'Accidents', 'Tesla health', 'Tesla control', 'Handover', 'Papers due', 'Driving safety', 'Tracker data'],

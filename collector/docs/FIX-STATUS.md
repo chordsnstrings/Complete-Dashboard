@@ -10069,6 +10069,12 @@ out and seen to fail.
 | "Drivers late" and "Cars free now" are true for an hour, so only the page asks for them, never the morning e-mail. Free: can go out, and nobody had it since yesterday began; once today is planned, the cars with nobody on the plan. The shift plan has the same cars under "Free since yesterday" | `api/todo_sources.js` NOW, `api/shift_plan.js` freeCars | `test/todo_routes.test.mjs` section 3b |
 | The Dispatcher plans, hands cars over, writes down calls and texts drivers | `api/public/access_model.js` desk.record, texts.send | `test/reach_routes.test.mjs` section 5, `test/shift_texts_desk.test.mjs` |
 | **Unauthorized trips are answered from the list.** One trip took 17 presses and 7 changes of page, and now takes 4 and none: Call, what the driver says, how it is paid, Agree. The evidence is on the row (sensor, from and to, nearest booking, how strong, what such a trip usually pays), the decision opens under it, and the next trip opens by itself. No check was removed: every press goes to the same route as before, and a step that fails says what was saved and what was not. Who decided a case still cannot open it again; somebody else can | `api/public/to_review.js`, `api/unbooked_sql.js` | `test/review_list.test.mjs` (68 checks, 21 reversions), `test/unbooked_pages.test.mjs` |
+| **Late starts, against each driver's own time.** The planned shift; else the middle of their own starts of the last 14 days, at least 5 days, worked in the last 3. Late is 30 minutes or more past it and not seen. A start is coming online after 4 hours off or more. Who has no start time is counted and never called late. `#online-time` is who to call, `#online-time/all` is everybody against one time with the Excel file | `api/late_own.js`, `api/online_routes.js` (`own_*`, `?only=own`), `api/public/lateown.js`, `onlinetime.js` | `test/late_own.test.mjs`, `test/late_own_page.test.mjs`, `test/online_other_channels.test.mjs` |
+| **Fleet right now** has Call on every row and, on a Tesla, Lock, Find and Cool. What stops every Tesla (control off, the key, the limit, nobody signed in) is said once above the list and the column is left out. The list waits while a form on it is open, and says how old it is | `api/public/rightnow.js`, `live_model.js`, `tesla_quick.js`, `tesla_send.js`, `data.js` formOpen, `/api/live` `current_person_id` | `test/live_calls.test.mjs`, `test/right_now_api.test.mjs` |
+| **A form is filled from what is known** and marks what the app filled in: the handover, an accident, a garage visit | `api/public/filled.js`, `api/car_known.js` | `test/filled_forms.test.mjs` |
+| **Kilometers from the trackers**, shown beside the last reading and accepted by a person. A tracker opens only when ten cars read by hand agree within 50 km and at most one in ten does not; until then the page says how many are missing | `api/km_trackers.js`, `api/upkeep_routes.js`, `sql/schema_v198.sql` car_km.source, `api/public/servicedue.js` | `test/km_trackers.test.mjs`, `test/km_trackers_page.test.mjs` |
+| **Cash Operations takes from a driver** (cap `cash.take`), accepted or sent back by Accounts (`cash.record`), never by the person who took it. Nothing counts until then; the driver's row says what waits. Accepted, it is on the driver's account from the day it was taken and in the office cash box from the day it was accepted. An open one holds the month close and the last money of a driver who leaves | `api/cash_taken.js` (where it is kept and why), `api/cash_taken_routes.js`, `api/public/cashtaken.js`, `ledger_ask` | `test/cash_taken.test.mjs`, `test/cash_taken_page.test.mjs`; 25 rounds on a real Postgres of recording, accepting and taking back at once: 151 accepted rows, 151 ledger entries, equal to the fils |
+| **Why a car stands** is one press on its row, and a wrong press is put right with one more. Enter in the search of Cash of one day goes to the amount | `api/public/offroad.js`, `api/garage_routes.js` `instead`, `api/public/cashday.js` | `test/offroad_buttons.test.mjs`, `test/cash_pages.test.mjs` |
 
 Found on the way, and true of every form that checks itself: **the first press on Save was lost when typing was the last thing done.** A
 box that was typed in fires `change` when it is left, the press on Save leaves it, and the change cleared the button being pressed.
@@ -10076,3 +10082,15 @@ COVERAGE has the trap.
 
 A trap of the page folding (`focus.js`): it cuts long lines only once enough of them are on the page, so a check made after one closed
 row passed without the fix. Look after several.
+
+**What the late rule was measured on** (production, read only, 42 days to 2026-12-29: 104 Uber accounts, 3,552 starts). Pauses fall in two
+groups with a gap between 3 and 5 hours, so 4 hours off is where one day's work ends. The middle of 14 days misses the real start by 58
+minutes in the middle case. A driver online yesterday is online today on 94 days in 100; after 3 days off 39, after 4 off 20: so nobody is
+called late who has not worked in the last 3. Replayed for 24 to 29 December: 0 to 7 names at 08:00 and 4 to 12 at 10:00, of about 86
+drivers. On 30 December at 10:39: 7 late, 42 with no start time known. `lateNow` takes 50 to 75 ms.
+
+**What the kilometers are worth today** (30 December): 139 cars, no typed reading at all, so neither tracker can be compared: 0 of 10 for
+CABMAN and for FMS. CABMAN has a counter on 50 cars (33 read within a day), FMS on 85 (67). Ten cars of each have to be read by hand first.
+
+**Not decided, and not changed:** `src/toll_match.js` reads signed handovers from a view `car_held` that no schema creates, so a fine or a
+toll never looks at a handover. Creating it changes who is charged. HANDOFF 0.65.
