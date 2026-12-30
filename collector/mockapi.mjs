@@ -1444,7 +1444,7 @@ app.get('/api/drivers/directory', (_, r) => r.json([
     compliance_platform: 'uber', state_platform: i % 3 === 0 ? 'yango' : 'uber',
     state_plate: plates[i % plates.length],
     plate: plates[i % plates.length], state: i === 3 ? 'suspended' : 'active',
-    licence_expires: '2026-11-30', licence_days_left: i === 1 ? -12 : 40 + i * 9, rating: 4.9 - i * 0.06,
+    licence_source: i % 2 ? 'hr' : 'platform', licence_expires: '2026-11-30', licence_days_left: i === 1 ? -12 : 40 + i * 9, rating: 4.9 - i * 0.06,
     /* What the PLATFORM says about the person, from Uber's GetDriver. The
        column used to read driver_compliance.rating, which never carries one,
        so it was dashes on the whole roster. One driver is left unrated and one
@@ -1469,7 +1469,7 @@ app.get('/api/drivers/directory', (_, r) => r.json([
        page draw them quieter than a measured value. */
     first_trip: null, completion_pct: null, platforms: ['uber', 'yango'], accounts_held: ['uber', 'yango'],
     plate: plates[2], state: 'active', identity_from_history: true,
-    licence_expires: '2026-06-01', licence_days_left: -81, rating: null,
+    licence_source: 'platform', licence_expires: '2026-06-01', licence_days_left: -81, rating: null,
     active_in_window: false, ever_driven: true },
   { driver_ext_id: 'drv-new', ids: ['drv-new'], driver_name: 'Faisal Rahman',
     fleet_id: 'ecosine', trips: 0, completed: 0, bookable: 0, days: 0, km: null, revenue: null,
@@ -1477,7 +1477,7 @@ app.get('/api/drivers/directory', (_, r) => r.json([
     /* Never driven, so there is no history to fall back on either — the row
        that must stay blank, and the reason the flag is not just "is it empty". */
     first_trip: null, completion_pct: null, platforms: [], accounts_held: null, plate: null, state: 'active',
-    licence_expires: null, licence_days_left: null, rating: null,
+    licence_source: null, licence_expires: null, licence_days_left: null, rating: null,
     identity_from_history: false, active_in_window: false, ever_driven: false },
 ]));
 
