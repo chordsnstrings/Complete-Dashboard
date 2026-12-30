@@ -10052,3 +10052,27 @@ questions, Salik statement, To do, Uber cash trips and Month close at 1440 and 3
 **The full run (2026-12-29, 18:36 to 19:26 UTC): 648 files, 27,256 checks, one file failing**, `signin_client_browser` "…and each goes on after it" (5
 requests where 6 were due). It passed three times alone, and was not put down to the busy machine: one of three changes sent just after a session ended was
 answered as if it had not, which is the last row above. After the fix the twenty files on signing in and access pass. The sweep of production: AUDIT.md, last section.
+
+## OPSDAY — The daily work of Operations in fewer steps: call, late, My shift (2026-12-30)
+
+**Built, not live.** The operator, 2026-12-30: "complete step 1 to 3", of the plan made after the audit of the same week (29 jobs of
+Operations timed; about 25 hours a month to save at 20 to 60 calls a day). Their seven answers are RUN-PLAN 3b. Each row was taken
+out and seen to fail.
+
+| what | where | proof |
+|---|---|---|
+| **Call beside the driver**, on every list somebody rings from: the late list, Below target, Fleet right now, the shift plan, a car's page, a trip to review, what the search box finds. After the call, four buttons: Coming, No answer, Sick, Day off, and a few words. Everybody on the shift sees it on the row, so nobody rings twice. A number on two records, or two numbers of one driver, is said | `api/reach_routes.js`, `api/public/reach.js` (`<reach-call>`), `sql/schema_v197.sql` driver_call | `test/reach_routes.test.mjs`, `test/reach_page.test.mjs` (section 6: each row dials its own driver, desktop and phone) |
+| **One ready text to one driver**, from the same row, checked by itself, sent only by somebody who is signed in. No WhatsApp (the operator) | `api/public/reach_model.js` READY | `test/reach_page.test.mjs` section 3 |
+| **Lists one can type in**: a driver or a car is typed, not scrolled for, in every form of the app; a form checks itself when it is complete, and a warning still has to be read before Save | `api/public/typelist.js`, `cost_ui.js` checkLine | `test/reach_page.test.mjs` section 5 |
+| **Who has this car**, from the search box, the handover form and the accident form: the handover, else the last booking (likely, never sure), the kilometers and a Tesla's battery with where each was read | `api/car_known.js` | `test/reach_routes.test.mjs` section 3 |
+| **My shift**, the top of To do, for the Operations manager, the Dispatcher and a visitor who chose no job; the Operations manager's first page. Six numbers, each the way to its own list; the note of the shift before, with what was open then beside now; one form to leave the next note | `api/public/myshift.js`, `todo.js`, `shift_note` (v197) | `test/todo_page.test.mjs` section 2b |
+| "Drivers late" and "Cars free now" are true for an hour, so only the page asks for them, never the morning e-mail. Free: can go out, and nobody had it since yesterday began; once today is planned, the cars with nobody on the plan. The shift plan has the same cars under "Free since yesterday" | `api/todo_sources.js` NOW, `api/shift_plan.js` freeCars | `test/todo_routes.test.mjs` section 3b |
+| The Dispatcher plans, hands cars over, writes down calls and texts drivers | `api/public/access_model.js` desk.record, texts.send | `test/reach_routes.test.mjs` section 5, `test/shift_texts_desk.test.mjs` |
+| **Unauthorized trips are answered from the list.** One trip took 17 presses and 7 changes of page, and now takes 4 and none: Call, what the driver says, how it is paid, Agree. The evidence is on the row (sensor, from and to, nearest booking, how strong, what such a trip usually pays), the decision opens under it, and the next trip opens by itself. No check was removed: every press goes to the same route as before, and a step that fails says what was saved and what was not. Who decided a case still cannot open it again; somebody else can | `api/public/to_review.js`, `api/unbooked_sql.js` | `test/review_list.test.mjs` (68 checks, 21 reversions), `test/unbooked_pages.test.mjs` |
+
+Found on the way, and true of every form that checks itself: **the first press on Save was lost when typing was the last thing done.** A
+box that was typed in fires `change` when it is left, the press on Save leaves it, and the change cleared the button being pressed.
+COVERAGE has the trap.
+
+A trap of the page folding (`focus.js`): it cuts long lines only once enough of them are on the page, so a check made after one closed
+row passed without the fix. Look after several.
