@@ -436,6 +436,22 @@ export const PKEY = `coalesce(nullif(btrim(driver_ext_id), ''), 'name:' || ${CAN
    set of queries that agreed on most of them. The two disagreed on 57 of 115
    names and on the days of every driver with several accounts on 1-20
    October 2026 (docs/FIXLIST-2026-09-05.md DR1-DR2). */
+/** The licence dates a platform writes when nobody filled the field in, as
+    'platform|YYYY-MM-DD': one date on at least half of THAT PLATFORM'S dated rows,
+    over at least five of them.
+    PER PLATFORM, since 2026-12-30. The share was measured across every dated row,
+    and when Yango began to file real dates the hotel channel's 95 rows of
+    2026-01-01 fell to 39% of all, under the floor. Drivers then counted 61 people
+    among the expired licences ("Check date") for whom no date is filed at all, 22
+    of whom drove that month.
+    /api/compliance/drivers, src/insights.js and api/licence_out.js had been given
+    the test per platform on 2026-12-25; this was the one that was missed. */
+export async function fillerLicences(q) {
+  return (await q(`SELECT platform || '|' || to_char(licence_expires, 'YYYY-MM-DD') AS d FROM (
+      SELECT platform, licence_expires, count(*) AS n, sum(count(*)) OVER (PARTITION BY platform) AS total
+        FROM driver_compliance WHERE licence_expires IS NOT NULL GROUP BY 1, 2) x WHERE n >= 5 AND n::numeric / total >= 0.5`)).map((r) => r.d);
+}
+
 export async function loadDirectory(q, { from, to, platform = null, fleet = null }) {
   const P = [from, to, platform, fleet];
   const filtered = !!(platform || fleet);
@@ -465,13 +481,7 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
      red EXPIRED pills — while /api/compliance/drivers, describing the same
      people, reported expired: 0. Two pages of one product disagreeing about
      whether 77 named people may legally drive. */
-  const [phRow] = await q(
-    `SELECT to_char(licence_expires, 'YYYY-MM-DD') AS d, count(*)::int n,
-            (SELECT count(*)::int FROM driver_compliance WHERE licence_expires IS NOT NULL) AS with_date
-     FROM driver_compliance WHERE licence_expires IS NOT NULL
-     GROUP BY licence_expires ORDER BY n DESC LIMIT 1`);
-  const placeholderDate = phRow && phRow.with_date && phRow.n >= 5
-    && phRow.n / phRow.with_date >= 0.5 ? phRow.d : null;
+  const filler = await fillerLicences(q);
   /* The lifetime CTE carries identity now, not just counts.
      ─────────────────────────────────────────────────────────────────────
      Measured on production over thirty days: 361 rows, 244 of them with no
@@ -704,8 +714,7 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
                as dp: one row out however many are in. */
             pm.reason AS photo_absent_reason,
             (dc.licence_expires - (now() AT TIME ZONE 'Asia/Dubai')::date) AS licence_days_left,
-            ($5::text IS NOT NULL
-             AND to_char(dc.licence_expires,'YYYY-MM-DD') = $5) AS licence_placeholder,
+            coalesce(dc.platform || '|' || to_char(dc.licence_expires,'YYYY-MM-DD') = ANY($5::text[]), false) AS licence_placeholder,
             /* Which platform said it. 241 of the people in this directory
                have never driven — the panel exists for them — and every
                column describing them was blank because the source platform
@@ -760,7 +769,7 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
         its own row count against the person spine (see the drivers view),
         so if this ever bites again the page says so rather than quietly
         showing fewer people than the fleet has. */
-     ORDER BY coalesce(w.trips, 0) DESC, who.driver_name LIMIT 4000`, [...P, placeholderDate]);
+     ORDER BY coalesce(w.trips, 0) DESC, who.driver_name LIMIT 4000`, [...P, filler]);
 
   /* Fold per-platform rows into one row per person, so the directory lists
      humans rather than accounts. Counts are carried through and the ratios
@@ -968,7 +977,10 @@ export async function loadDirectory(q, { from, to, platform = null, fleet = null
     cur.state_platform = cur.state_platform || r.state_platform;
     cur.state_plate = cur.state_plate || r.state_plate;
     if (cur.can_earn == null) cur.can_earn = r.can_earn;
-    if (r.licence_days_left != null && (cur.licence_days_left == null || r.licence_days_left < cur.licence_days_left)) {
+    /* The soonest date of the person's accounts, and a date somebody filed before
+       one nobody did: the filler of the hotel channel hid the real Yango date. */
+    const filed = r.licence_days_left != null && !r.licence_placeholder, held = cur.licence_days_left != null && !cur.licence_placeholder;
+    if (r.licence_days_left != null && (cur.licence_days_left == null || (filed && !held) || (filed === held && r.licence_days_left < cur.licence_days_left))) {
       cur.licence_days_left = r.licence_days_left; cur.licence_expires = r.licence_expires;
       cur.licence_placeholder = r.licence_placeholder;
     }

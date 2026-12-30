@@ -10055,7 +10055,7 @@ answered as if it had not, which is the last row above. After the fix the twenty
 
 ## OPSDAY — The daily work of Operations in fewer steps: call, late, My shift (2026-12-30)
 
-**Built, not live.** The operator, 2026-12-30: "complete step 1 to 3", of the plan made after the audit of the same week (29 jobs of
+**Live since 2026-12-30 10:20:53 UTC** (`7d44183`, PR 115; the whole-product walk is in AUDIT, "after PR 115"). The operator, 2026-12-30: "complete step 1 to 3", of the plan made after the audit of the same week (29 jobs of
 Operations timed; about 25 hours a month to save at 20 to 60 calls a day). Their seven answers are RUN-PLAN 3b. Each row was taken
 out and seen to fail.
 
@@ -10115,3 +10115,30 @@ CABMAN and for FMS. CABMAN has a counter on 50 cars (33 read within a day), FMS 
 
 **Not decided, and not changed:** `src/toll_match.js` reads signed handovers from a view `car_held` that no schema creates, so a fine or a
 toll never looks at a handover. Creating it changes who is charged. HANDOFF 0.65.
+
+**Found after the release, fixed, NOT LIVE** (2026-12-30, while the role guide was brought up to date against the access manifest): the operator's
+answer about the Dispatcher was "All, texts included", and the question named accidents and the reasons a car stands. The released version gives
+the role the shift plan, handovers, calls, notes and texts; `/api/accidents/record`, `/update`, `/attachment`, `/api/garage/out` and `/out/end`
+still asked for the garage's right (or a finding's), so a Dispatcher who signs in would read "Your role can read accidents but not record one" and
+see no reason to press on Off the road. Nobody met it: signing in is optional, no account exists, and without one the pages are open. Now the five take
+`desk.record` too, and so do the buttons (`offroad.js` maySay, `accidents.js` mayRecord, the phone's list of jobs). A garage visit, setting a hint
+aside, the claim and the times of the shifts stay with the garage. `test/reach_routes.test.mjs` section 5, `test/offroad_buttons.test.mjs`,
+`test/accidents_page.test.mjs` section 7: each failed with the released files put back.
+
+## LICDATE — a licence date nobody filed, and which mobile is rung (2026-12-30): WRITTEN, NOT LIVE
+
+Found while making a list of drivers the operator asked for once ("it was one off", 2026-12-30: no button and no page
+to download every driver is wanted).
+
+| what | where | state |
+|---|---|---|
+| **Drivers counted 61 people as licence expired who have no date on file.** The hotel channel writes 1 Jan 2026 when nobody filled the field in; the page knew a filler only when it was half of ALL dates, and Yango's real dates took it to 95 of 243 (39%) | `fillerLicences` in `api/driver_routes.js`: half of ONE platform's dates | written, tested, not live |
+| A driver with that filler and a real date elsewhere showed the filler, because it was the sooner one | the fold in `loadDirectory` takes a filed date first | written, tested, not live |
+| Call rang a number from abroad for a driver with a UAE mobile on another platform | `contacts()` in `api/reach_routes.js` | written, tested, not live |
+
+`test/licence_filler.test.mjs`; each of the three was taken out and its check seen to fail.
+
+**The full run on the code for this release** (2026-12-30, browser included): 662 files, 27,945 checks, one failing:
+`garage_second_page` still named the Dispatcher as "who may only look" at Off the road, which the release of the same day
+changed on purpose. The 27 suites picked by hand for that change had not included it. It checks both sides now: the
+Dispatcher gets the form for many cars, Management gets the file alone.

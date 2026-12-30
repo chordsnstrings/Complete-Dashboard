@@ -14041,3 +14041,14 @@ was just answered is back with its button. After a save, read with `api(path, { 
 **What the trackers' counters are, measured 2026-12-30.** CABMAN sends a counter for 50 cars (33 of them read within a day) and FMS for 85
 (67). Neither has been compared with a dashboard: nobody has typed a car's kilometers yet. `api/km_trackers.js` keeps a tracker closed
 until ten cars agree within 50 km.
+
+### Trap learned 2026-12-30 — a date nobody filed, in the one place that was missed
+
+The hotel channel writes **2026-01-01** as the licence end date of a driver when nobody filled the field in (95 of its
+accounts). One date is a filler when it is at least half of **one platform's** dated rows, over at least five. Never
+measure that share across all platforms: Yango's real dates took it to 39% and the test switched itself off.
+Four places decide this: `/api/compliance/drivers`, `src/insights.js`, `api/licence_out.js` (all three per platform
+since 2026-12-25) and `fillerLicences` in `api/driver_routes.js`, which was still counting everybody until 2026-12-30.
+A fifth reader should call `fillerLicences`. In a merged driver a filler is always the sooner date, so take the dates
+somebody filed first and only then the soonest.
+

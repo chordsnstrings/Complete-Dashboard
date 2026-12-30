@@ -43,7 +43,7 @@ import { el, esc, panel, note, loading, tableFrom, entity, countOf, dayStr, dtSt
   verdict, glance, glanceBand, absenceBand, pageFoot } from './ui.js';
 import { href } from './data.js';
 import { excelButton } from './listexcel.js';
-import { fleetLabel } from './access.js';
+import { fleetLabel, canDo } from './access.js';
 import { OUT_REASONS, WORK_TYPE, VISIT_STATE, labelOf } from './garage_model.js';
 import { read, send, recorder, mayRecord, whoField, saveLine, input, area, choice, dueHtml, batteryHtml, isOld, today, addDays, seesNames, noName } from './garage_ui.js';
 
@@ -115,10 +115,16 @@ async function pressReason(b, r, { ask, done }) {
   });
 }
 
+/* Why a car stands and since when is also the Dispatcher's to say ("All, texts
+   included", the operator, 2026-12-30): they hear it first. The page asked for
+   the garage's right alone, so signed in they read "Needs an answer" with no
+   button under it. A garage visit, and setting a hint aside, stay with the
+   garage (api/access/manifest.json has the same five entries). */
+const maySay = () => mayRecord() || canDo('desk.record');
 function actionsHtml(r) {
   if (r.why === 'garage' && r.visit) return `<div class="g-acts"><a class="btn g-act" href="${href('garage-visit', r.visit.id)}">Open the visit</a></div>`;
-  if (!mayRecord()) return '';
-  const send = `<a class="btn g-act" href="${href('garage-visit', 'new', r.plate)}">Send to a garage</a>`;
+  if (!maySay()) return '';
+  const send = !mayRecord() ? '' : `<a class="btn g-act" href="${href('garage-visit', 'new', r.plate)}">Send to a garage</a>`;
   return r.why === 'out_of_service'
     ? `<div class="g-acts"><button type="button" class="btn g-act" data-do="end" data-plate="${esc(r.plate)}">Working again</button><button type="button" class="btn g-act" data-do="day" data-plate="${esc(r.plate)}">${r.out?.expected_back ? 'Move the day' : 'Say when'}</button><button type="button" class="btn g-act" data-do="change" data-plate="${esc(r.plate)}">Change the reason</button>${send}</div>`
     : `${reasonsHtml(r.plate)}<div class="g-acts"><button type="button" class="btn g-act" data-do="why" data-plate="${esc(r.plate)}">Say more</button>${send}</div>`;
@@ -193,7 +199,7 @@ function suggestionCard(s, { rows, redraw, pressed }) {
   const shut = () => { under.innerHTML = ''; acts.hidden = false; };
   const open = (draw) => { under.innerHTML = ''; acts.hidden = true; draw(under); under.querySelector('button,input,textarea')?.focus({ preventScroll: true }); };
   const kind = s.action?.do; const to = suggestionHref(s);
-  if (kind === 'give_reason' && mayRecord()) {
+  if (kind === 'give_reason' && maySay()) {
     c.classList.add('of-q'); acts.innerHTML = reasonsHtml(s.plate); const car = r || { plate: s.plate };
     acts.firstChild.addEventListener('click', (e) => { const b = e.target.closest('button[data-code]'); if (b) pressReason(b, car, { ask: (draw) => open((h) => draw(h, shut)), done: () => pressed(car) }); });
     const b = el('button', 'btn', 'Say more'); b.type = 'button'; b.onclick = () => open((h) => whyForm(h, car, { done: redraw, cancel: shut })); acts.append(b);
@@ -276,7 +282,7 @@ export async function renderOffRoad(root) {
   if (rows.length) {
     const p = panel('The whole list', null, 'off-road-many'); root.append(p.panel); if (FLASH) { const n = note(FLASH, 'ok'); n.dataset.fx = 'keep'; p.body.append(n); FLASH = null; }
     const acts = el('div', 'depactions'); const under = el('div', 'g-under'); p.body.append(acts, under);
-    if (mayRecord()) { const b = el('button', 'btn primary', 'One reason for many cars'); b.type = 'button'; b.dataset.do = 'many'; acts.append(b);
+    if (maySay()) { const b = el('button', 'btn primary', 'One reason for many cars'); b.type = 'button'; b.dataset.do = 'many'; acts.append(b);
       b.onclick = () => { if (under.firstChild) { under.innerHTML = ''; return; } manyForm(under, rows, { cancel: () => { under.innerHTML = ''; }, done: async (out) => { FLASH = [out.sentence, ...(out.left || []).slice(0, 6).map((x) => x.why)].filter(Boolean).join(' '); await redraw(); root.querySelector('[data-panel="off-road-many"]')?.scrollIntoView({ block: 'nearest' }); } }); under.querySelector('input')?.focus({ preventScroll: true }); }; }
     const x = el('a', 'btn', 'Save the list as Excel'); x.href = '/api/export/off-road.xlsx'; x.setAttribute('download', ''); acts.append(x);
   }

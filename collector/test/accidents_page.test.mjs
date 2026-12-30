@@ -157,6 +157,8 @@ for (const [role, without, seen] of [[NO_GAR, /AED \d/, /not shown|do not includ
   const R = await open({ role: role.code }); await R.go(`accident/${id}`); const w = await R.words();
   check(`${role.code}: nothing withheld is drawn, and the page says so`, !without.test(w) && seen.test(w) && R.errs.length === 0, [w.slice(0, 500), R.errs]); await R.close();
 }
+{ const D = await open({ role: 'DSP' }); await D.go('accidents'); const link = await D.page.locator('a.btn.primary', { hasText: 'Record an accident' }).count(); await D.go('accident/new'); const w = await D.words();
+  check('the Dispatcher records an accident: the driver on the road calls the desk', link === 1 && !/can read accidents but not record/.test(w) && D.errs.length === 0, [link, w.slice(0, 300), D.errs]); await D.close(); }
 console.log('\u00a78 at a phone\u2019s width');
 const M = await open({ width: 390 });
 for (const h of ['accidents', `accident/${id}`, 'accident/new']) { await M.go(h); check(`#${h.replace(/\d+/, 'id')} fits 390 px`, await M.page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0); }

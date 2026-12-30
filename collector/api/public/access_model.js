@@ -131,7 +131,7 @@ export const CAPS = Object.freeze([
      which of these a dispatcher may do: "All, texts included". Until then the plan and
      the handover asked for the garage's right or for HR's, so the Dispatcher read the
      shift and could write none of it. */
-  { code: 'desk.record', name: 'Plan shifts, hand over cars and write down calls', note: 'Every change is kept, with who made it' },
+  { code: 'desk.record', name: 'Plan shifts, hand over cars, write down calls, accidents and why a car stands', note: 'Every change is kept, with who made it' },
   { code: 'texts.send', name: 'Send a text to drivers', note: 'They sign in first. A text to more than 20 drivers waits for a second person' },
   /* "Operations Manager can record cash, Accounts will have to accept that" (the
      operator, 2026-12-30): it is on no account until somebody of Accounts has it. */

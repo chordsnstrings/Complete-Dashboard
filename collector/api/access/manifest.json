@@ -12293,6 +12293,9 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
+  "capAny": [
+   "desk.record"
+  ],
   "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Puts a car out of service from a day, with a reason. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. `plates` puts many cars out with one reason and one expected day. `instead` gives a car that is out already another reason: corrected in place on the day it was set, else from today."
  },
  {
@@ -12309,6 +12312,9 @@
   "fleetRows": [],
   "fleetKey": "",
   "cap": "garage.record",
+  "capAny": [
+   "desk.record"
+  ],
   "notes": "api/garage_routes.js (docs/GARAGE-PLAN.md). Brings a car back into service. Written as one transaction with its garage_visit_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet."
  },
  {
@@ -12532,7 +12538,8 @@
   "cap": "garage.record",
   "notes": "api/accident_routes.js. Records an accident. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back.",
   "capAny": [
-   "finding.own"
+   "finding.own",
+   "desk.record"
   ]
  },
  {
@@ -12551,7 +12558,8 @@
   "cap": "garage.record",
   "notes": "api/accident_routes.js. Changes when, where, who drove and the police report; the garage visits joined to it follow. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back.",
   "capAny": [
-   "finding.own"
+   "finding.own",
+   "desk.record"
   ]
  },
  {
@@ -12670,7 +12678,8 @@
   "auditRead": true,
   "notes": "api/accident_routes.js. Raw body up to 5mb: image/jpeg|webp|png or application/pdf, checked by its first bytes. Kept five years. One transaction with its accident_event row; recorded by the signed-in person, or `by` (a SUPERVISORS name) while signing in is optional. ?fleet= refuses a car of another fleet. dry_run true is the save rolled back.",
   "capAny": [
-   "finding.own"
+   "finding.own",
+   "desk.record"
   ]
  },
  {

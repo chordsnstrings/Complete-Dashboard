@@ -33,8 +33,9 @@ import { askCar, fillBox, fillDriver, pastOf } from './filled.js';
 
 /* The garage's people open and update an accident, and so does whoever answers
    for safety: Safety took the call about one and could only read (2026-12-28).
+   The Dispatcher too: the driver on the road calls the desk (2026-12-30).
    Joining it to a garage visit, or taking it out, stays with the garage. */
-const mayRecord = () => canDo('garage.record') || canDo('finding.own');
+const mayRecord = () => ['garage.record', 'finding.own', 'desk.record'].some((c) => canDo(c));
 const mayGarage = () => canDo('garage.record');
 
 const or = (v, none) => (v == null || v === '' ? `<span class="g-none">${esc(none)}</span>` : esc(v));

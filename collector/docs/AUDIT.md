@@ -3917,3 +3917,15 @@ menu now (`test/routes_list.mjs`, FIX-STATUS SWP113).
 **New from the 48 pages:** the boxes of "Driver questions" touched each other (fixed, SWP113). A panel is 4 px too wide at 390 px on `policy` and
 `same-person` too, as on the 25 pages named after PR 110. `where` and `same-person` end their lists at 25 and 50 rows; whether more exist is not said in
 the list itself. Left.
+
+## Production sweep after PR 115 — 2026-12-30
+
+Read-only, through `bin/prod-mirror.mjs`, from 10:23 UTC, on `7d44183`. Production did not restart. Released inside Dubai's working day on the operator's
+word ("deploy now"), so by day only the 28 pages the release changed were walked, one pass at a time and over short windows. The walk of all 231
+addresses waits for the evening.
+
+| Pass | Result |
+|---|---|
+| The new addresses (`/api/calls`, `/api/shift-notes`, `/api/cash/taken`, `/api/contacts`, `/api/fleet/roster`, `/api/upkeep/km/trackers`, `/api/to-do`) | all 200. `/api/cars/known` without a plate 400, as meant. To do: 18 items, none failed, 2.3 s |
+| 28 changed pages drawn at 1500 px light, 820 px dark and phone 390 px light | none broken. Named by the pass and looked at: minutes late and "Cannot go out" carry their meaning in words (no sign needed), the tick boxes of Block Uber cash trips read as an empty column, a shade of the heat map in Below target reads as a colour of its own, Access is closed without signing in. Three panels 3 to 4 px too wide at 390 px (`to-do`, `tesla-control`, `settlement`), the kind known since PR 110: gone when the page is opened alone |
+| Figures against the API (`numbers-audit`), the same pages at 390 and 1500 px | no wrong figure. Two named, both false: Tesla control prints days where the answer gives hours, and "In these dates" on a driver changes with the dates, as it says |

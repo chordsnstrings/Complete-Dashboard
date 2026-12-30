@@ -409,7 +409,7 @@ export const JOBS = [
   { view: 'handover', cap: ['garage.record', 'desk.record'], label: 'Hand over a car', sub: 'signed by both', ic: 'key-round', to: ['handover', 'new'] },
   { view: 'garage', cap: 'garage.record', label: 'Book a garage visit', sub: 'with photos', ic: 'wrench', to: ['garage-visit', 'new'] },
   { view: 'fine', cap: 'cost.record', label: 'Record a fine', sub: 'who had the car', ic: 'siren', to: ['fine'] },
-  { view: 'accidents', cap: 'garage.record', label: 'Record an accident', sub: 'on the road', ic: 'traffic-cone', to: ['accident', 'new'] },
+  { view: 'accidents', cap: ['garage.record', 'desk.record'], label: 'Record an accident', sub: 'on the road', ic: 'traffic-cone', to: ['accident', 'new'] },
   { view: 'to-review', cap: 'finding.own', label: 'Answer an unauthorized trip', sub: 'what it was', ic: 'gavel', to: ['to-review'] },
   { view: 'online-time', cls: 'CT', label: 'Call a late starter', sub: 'who has not come online', ic: 'phone', to: ['online-time'] },
   { view: 'record-cost', cap: 'cost.record', label: 'Record a bill', sub: 'with its picture', ic: 'receipt', to: ['record-cost'] },
