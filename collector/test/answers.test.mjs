@@ -159,7 +159,7 @@ console.log('1 · the rules, page by page — the answer, and every absent case 
   check('…a licence reads as expired ON FILE, with how many of them drove and the date many share — never "cannot legally drive"',
     r.acts[0].text === 'The licence on file has expired for 144 drivers, and 40 of them drove. 61 share one date, 1 Jan 2026: check the register first'
       && !/legally/.test(J(r)), r.acts[0].text);
-  check('…the basis in plain words', r.basis === 'Basis: each row is one person. Two platform accounts are joined only after a manager confirmed they are the same person.', r.basis);
+  check('…the basis in plain words', r.basis === 'Basis: each row is one person. Two platform accounts are joined only after a manager confirmed they are the same person. A licence date is HR\u2019s first, then a platform\u2019s.', r.basis);
   const noMoney = run('drivers', { total: 330, active: 115, idle: 139, never: 76, completed: 3200, net: null });
   check('…money that could not be measured is left out of the line, not said as zero',
     /brought in 3,200 completed trips\. 139/.test(noMoney.text) && !/AED/.test(noMoney.text), noMoney.text);
@@ -628,6 +628,10 @@ console.log('\n1b · the independent review (2026-11-12): nothing withheld, fail
   check('…licence dates withheld: no licence is judged, and the basis says why', !noBK.acts.length
     && /Licence dates are not shown to your role, so no licence is judged here\.$/.test(noBK.basis), J(noBK));
   check('…and with nothing checkable there is no "Nothing to act on" at all', noBK.none == null, J(noBK.none));
+  /* The date can be HR's since 2026-12-30, so HR's list withheld alone is enough. */
+  const noHR = run('drivers', { total: 5, active: 5, idle: 0, never: 0, expired: 0, notFilled: 0, pendingPairs: 0 }, { ...ctx, withheld: new Map([['HR', '']]) });
+  check('…HR’s list withheld alone: no licence is judged, and none is called in order',
+    /Licence dates are not shown to your role/.test(noHR.basis) && !/licence/.test(noHR.none || ''), J(noHR));
   const masked = run('drivers', { total: 5, active: 5, idle: 0, never: 0, expired: 0, notFilled: 0, pendingPairs: 0 },
     { ...ctx, withheld: new Map([['DOC', 'M']]) });
   check('#drivers, licence dates MASKED (DOC:M, days left arrive as "•••"): "no licence has expired" is not claimed',
