@@ -14008,3 +14008,11 @@ Belongs with "Traps that have cost time more than once". Anything kept with a ve
 reads that make the answer. Taken after them, a change that lands in between is kept as if it had been seen: `api/access/middleware.js` went on answering
 somebody whose session had just been ended, for up to 30 seconds. It showed as one check failing once in a full run and passing alone, which reads as "the
 machine was busy" and was not. To prove one, end the thing between the read and the keeping (`test/signin_client.test.mjs` part 6b), not by waiting for it.
+
+## A form that clears its answer on `change` loses the press on Save (2026-12-30)
+
+Belongs with "Traps that have cost time more than once". A box that was typed in fires `input` at every letter and `change` once, when it is LEFT. Pressing
+Save leaves it: the `change` comes first, and a form that takes its own answer away on `change` has hidden the button before the press reaches it. The first
+press does nothing, the second saves, and nobody reports it as a fault. Since a form checks itself (`api/public/cost_ui.js` checkLine) every form had it. A
+text box has said everything with its last `input`; only a list, a tick or a file says something new with `change`. Test it with typing as the LAST thing done
+before the press: Playwright's `fill()` on another field in between hides it.

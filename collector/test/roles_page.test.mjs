@@ -65,7 +65,8 @@ for (const [role, home] of Object.entries(HOME)) for (const phone of [false, tru
   if (phone) {
     const jobs = await u.page.locator('.m-jobs a').allInnerTexts().catch(() => []); const all = jobs.join(' ');
     check(`…and is offered no job ${role} is refused`, !/Take cash|Give an advance|Record a bill|Record a fine/.test(all) && (role !== 'TEC' || /Hand over a car/.test(all)), all);
-  } else check(`…with no button for the revenue file`, !/Excel\s*⤓?\s*today/i.test(await u.words('body')));
+  } else if (role === 'OPS') check('…and has the revenue file, which is theirs to read', /Excel/i.test(await u.words('body')));
+  else check(`…with no button for the revenue file`, !/Excel\s*⤓?\s*today/i.test(await u.words('body')));
   await u.close();
 }
 { const u = await as('FIN'); await u.go(''); check('Finance begins on Today as before, with the revenue file', !Object.values(HOME).includes(await u.at()) && /Excel/.test(await u.words('body')), await u.at()); await u.close(); }
