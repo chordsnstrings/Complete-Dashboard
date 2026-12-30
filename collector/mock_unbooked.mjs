@@ -200,8 +200,9 @@ export function mountUnbookedMocks(app) {
   post('/api/unbooked/rule', (b, r) => { const v = checkRule(b.code, b.value); if (v.error) return refuse(r, 400, v.error); if (!b.note) return refuse(r, 400, 'Say why the rule changes.');
     ruleRows.unshift({ id: next(), code: b.code, value: v.value, from_day: b.from_day || today(), set_by: b.by, set_at: new Date().toISOString(), note: b.note }); return r.json({ ok: true, say: `Saved. “${RULE[b.code].label}” is ${v.value}.` }); });
   post('/api/unbooked/sensor', (b, r) => { if (!b.note) return refuse(r, 400, 'Say what was found.'); holds = holds.filter((h) => h.plate !== b.plate); return r.json({ ok: true, say: `${b.plate} opens cases again.` }); });
-  /* What the Income Statement and Where the money is read of all this. */
-  return { recovered: (from, to, { platform = null } = {}) => {
+  /* What the Income Statement and Where the money is read of all this; and the
+     drivers of the trips, so that Call on a trip has a number to show. */
+  return { drivers: Object.entries(drivers).map(([id, name]) => ({ person_id: Number(id), name })), recovered: (from, to, { platform = null } = {}) => {
     if (platform) return { value: null, absent_reason: 'a recovered trip was booked on no platform, so it is in no platform’s figures' };
     const got = money.filter((x) => x.kind === 'received' && x.received_on >= from && x.received_on <= to && !cases.find((c) => c.id === x.case_id)?.choose_one);
     const due = cases.filter((c) => c.status === 'confirmed' && !c.choose_one).map(row); const still = due.reduce((a, c) => a + Math.round(c.still * 100), 0) / 100; const trips = new Set(got.map((x) => x.case_id)).size;

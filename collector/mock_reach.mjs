@@ -7,7 +7,7 @@
    plates are the practice server's own. Nobody is real and no number rings. */
 import { dubaiDay } from './api/public/tz.js';
 
-async function build({ people, plates }) {
+async function build({ people, plates, named = [] }) {
   const [{ PGlite }, { applySchema }, { pgliteTx }, { default: express }, { reachRoutes }] = await Promise.all([import('@electric-sql/pglite'), import('./test/schema.mjs'), import('./api/tx.js'), import('express'), import('./api/reach_routes.js')]);
   const pg = new PGlite(); await applySchema(pg); const q = (t, p) => pg.query(t, p).then((r) => r.rows); const ago = (m) => new Date(Date.now() - m * 6e4).toISOString(); const today = dubaiDay();
   const all = people.filter((p) => p.person_id); const number = (i) => `+9715000${String(1000 + i).padStart(5, '0')}`;
@@ -16,6 +16,9 @@ async function build({ people, plates }) {
     for (const [k, a] of ids.entries()) { const pl = p.platforms?.[k] || 'uber'; await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ($1, $2, $3, 'human') ON CONFLICT DO NOTHING`, [pl, a, p.person_id]);
       if (k === 0 && i < all.length - 3) await q(`INSERT INTO driver_compliance (platform, driver_ext_id, fleet_id, full_name, phone) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`, [pl, a, i % 3 === 2 ? 'egari' : 'ecosine', p.name, number(i === 4 ? 3 : i)]); }
   }
+  /* Made-up drivers of another practice list who only need a number to ring. */
+  for (const [i, p] of named.entries()) { await q(`INSERT INTO driver (id, full_name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [p.person_id, p.name]); await q(`INSERT INTO driver_platform_id (platform, external_id, driver_id, basis) VALUES ('uber', $1, $2, 'human') ON CONFLICT DO NOTHING`, [`U-N${p.person_id}`, p.person_id]);
+    await q(`INSERT INTO driver_compliance (platform, driver_ext_id, fleet_id, full_name, phone) VALUES ('uber', $1, 'ecosine', $2, $3) ON CONFLICT DO NOTHING`, [`U-N${p.person_id}`, p.name, number(500 + i)]); }
   for (const [i, c] of plates.entries()) {
     await q(`INSERT INTO vehicle (plate, fleet_id, make, model, year, vin) VALUES ($1, $2, 'Tesla', 'Model Y', 2024, $3) ON CONFLICT DO NOTHING`, [c, i % 3 === 2 ? 'egari' : 'ecosine', `MADEUPVINREACH${String(i).padStart(3, '0')}`]);
     const p = all[i % all.length]; if (!p) continue;

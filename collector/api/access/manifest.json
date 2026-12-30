@@ -13720,7 +13720,8 @@
    {
     "class": "BK",
     "paths": [
-     "rows[].booking"
+     "rows[].booking",
+     "rows[].nearest"
     ]
    },
    {
@@ -13802,6 +13803,7 @@
     "paths": [
      "booking",
      "booking_now",
+     "nearest",
      "evidence.nearest"
     ]
    },
