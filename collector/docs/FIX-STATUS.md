@@ -10195,7 +10195,12 @@ from abroad to a UAE mobile; one is still rung abroad and has no other number. "
 **Found by comparing it with Compliance:** the 90 are the platforms' dates alone. HR's list has a date still
 running for 39 of them, all 26 who drove this month among them, and Compliance, which takes HR first, says 58. Changed the same day: HRFIRST above.
 
-## SWP117 — What the walk after PR 116 and PR 117 found: BUILT 2026-12-30, not deployed
+## SWP117 — What the walk after PR 116 and PR 117 found: LIVE since 2026-12-31 02:47:20 UTC (PR 118, `35086e8`)
+
+**Seen on production the same morning:** Forecast has December "so far" again (22,374 over 30 whole days, on track for 23,120) and January back at 32,800, from 29,800
+an hour before; Capacity plans on 32,800; Causes ends at December; Driver retention says December is in progress, not counted; a phone's first visit loads once,
+with the worker in charge; 40 of 40 chevrons on More beside their words; "Back to" on Cars returns to the row within a pixel. The files served are ours, byte for byte.
+**Not seen yet:** the 1st of a month (proved with a moved clock only), and the empty group's sentence on a page (no empty group to open). The whole walk: AUDIT, 2026-12-31.
 
 | Found | Cause | Now |
 |---|---|---|
