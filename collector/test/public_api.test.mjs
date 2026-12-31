@@ -20,6 +20,7 @@
      · CORS for browsers, GET only; the shared cache never holds these answers,
        whatever the letter case of the address.
    Synthetic drivers only. */
+import './clock_midmonth.mjs';   // on the 1st, yesterday's trip is last month's: another test
 import express from 'express';
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';

@@ -126,7 +126,11 @@
 :root[data-skin="arkiv"][data-ui="phone"] .ico{display:block;width:18px;height:18px;flex:none;fill:none;stroke:currentColor;
   stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
 :root[data-skin="arkiv"][data-ui="phone"] .m-tab i .ico{width:20px;height:20px}
-:root[data-skin="arkiv"][data-ui="phone"] .m-row.marked{grid-template-columns:20px 1fr auto}
+/* Four columns, because the row has four children: mark, words, value and
+   the chevron. With three, the chevron had no cell and fell to a second line
+   of its own under every row of More (found by eye, 2026-12-30). */
+:root[data-skin="arkiv"][data-ui="phone"] .m-row.marked{grid-template-columns:20px 1fr auto auto}
+:root[data-skin="arkiv"][data-ui="phone"] .m-row.marked > .chev{grid-column:4;grid-row:1}
 :root[data-skin="arkiv"][data-ui="phone"] .m-row.marked > .m-mark{grid-column:1;grid-row:1}
 :root[data-skin="arkiv"][data-ui="phone"] .m-row.marked > .k{grid-column:2;grid-row:1}
 :root[data-skin="arkiv"][data-ui="phone"] .m-row.marked > .v{grid-column:3;grid-row:1}

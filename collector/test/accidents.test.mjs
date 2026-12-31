@@ -166,6 +166,8 @@ console.log('\n6. a closed month');
     const [e] = await q(`SELECT to_char(book_from,'YYYY-MM-DD') AS b, to_char(late_for,'YYYY-MM-DD') AS l FROM cost_entry WHERE id = $1`, [r.body.cost_id]);
     check('and goes there, marked with its month', r.status === 200 && e.b === `${today.slice(0, 7)}-01` && e.l === `${last.slice(0, 7)}-01`, { r: r.body, e });
   }
+  /* Open again: in the first days of a month the bills below, dated five days ago, fall in it. */
+  await q(`INSERT INTO period_lock_event (month, action, by_whom, why) VALUES ($1::date, 'reopened', 'ahsan', 'Made up for the test')`, [`${last.slice(0, 7)}-01`]);
 }
 
 console.log('\n7. the driver\u2019s part');

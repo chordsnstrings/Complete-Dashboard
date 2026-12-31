@@ -155,6 +155,21 @@ export function namedWindow(v, now = Date.now()) {
 export const isPeriod = (v) => PERIODS.includes(String(first(v) || ''))
   || namedWindow(v, Date.now()) != null;
 
+/* Is this month whole in the record, from its first day to its last?
+   ──────────────────────────────────────────────────────────
+   Four answers (forecast, capacity, retention, trend/monthly) asked it each for
+   itself, and only of the record: a month was whole once a booking of its last day
+   was held. On the 31st of December the first ride after midnight made December a
+   finished month with a day still to run (2026-12-31): #forecast dropped its "so
+   far" figures and drew its line through it, and Driver retention counted who had
+   "left" by it. A month is finished when it is over in Dubai. */
+export const monthNow = (now = Date.now()) => dubaiDay(new Date(now)).slice(0, 7);
+export const monthLast = (ym) => monthEnd(...String(ym).split('-'));
+export function monthPartial(ym, from, to, now = Date.now()) {
+  if (from && from > `${ym}-01`) return true;
+  return Boolean(to) && (to < monthLast(ym) || dubaiDay(new Date(now)) <= monthLast(ym));
+}
+
 /* Is this period still running, so the figure is period-to-date?
    ─────────────────────────────────────────────────────────────────────────
    Five relative names mean "so far" by construction. A NAMED span is exactly

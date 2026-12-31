@@ -56,7 +56,9 @@ const run = await save('/api/pay/run/prepare', { month: M }); const people = asy
 for (const s of (await people()).filter((r) => r.state === 'stopped')) await save('/api/pay/run/decide', { id: s.id, leave_out: true, why: 'Later' });
 const ok = await save('/api/pay/run/approve', { id: run.body.id }, 'haseeb');
 const paid = await save('/api/pay/run/paid', { run_id: run.body.id, all: true, paid_on: today, ref: 'B1' });
-check('the made-up month was paid through the real run', ok.status === 200 && ok.body.drivers > 5 && paid.status === 200, [ok.body, paid.body]);
+/* On the 1st the platforms have not filed the last days of the month before, so most drivers wait; nobody has a base yet either. */
+const FIRST = today.endsWith('-01');
+check('the made-up month was paid through the real run', ok.status === 200 && ok.body.drivers > (FIRST ? 2 : 5) && paid.status === 200, [ok.body, paid.body]);
 await q(`WITH a AS (INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by) VALUES ($1, 'x', 'practice', $2::date, 'cash_advance', 1, 'advance', 900, 'Given to First5 Last5 by mistake', 'cash', 'ahsan') RETURNING id)
    INSERT INTO driver_ledger (person_id, person_name, resolved_from, effective_on, type_code, direction, book, amount, note, settles_via, entered_by, reverses_id) SELECT $1, 'x', 'practice', $2::date, 'correction_advance_down', -1, 'advance', -900, 'wrong man', 'none', 'haseeb', id FROM a`, [co[0].id, THIS]);
 const { payPass } = await import('../src/pay/estimate.js'); const { makeNetSplit } = await import('../api/net_split.js');
@@ -99,7 +101,7 @@ check('what he owes on advances and deductions', !off.account.length, off.accoun
 check('the fines decided against him', !off.fines.length && fines.some((f) => f.state === 'driver pays'), off.fines);
 check('his payslip, and what reached him', !off.slips.length && runRows.some((r) => r.state === 'paid'), off.slips);
 check('his papers', !off.papers.length, off.papers);
-check(`and there was something to compare: ${figures} figures`, figures > 1500, figures);
+check(`and there was something to compare: ${figures} figures`, figures > (FIRST ? 1300 : 1500), figures);
 
 console.log('\n2. only his own');
 {
@@ -112,7 +114,7 @@ console.log('\n2. only his own');
   check('no two pages name a line the same way', shared === 0, shared);
   const [a, b] = [co[0], co[1]]; const hisPay = (await call('GET', '/api/me/pay', null, seen.get(a.id).me)).body; const other = (await call('GET', '/api/me/pay', null, seen.get(b.id).me)).body;
   const tried = []; for (const s of [`person_id=${b.id}`, `person=${b.id}&id=${b.ext}&driver=${b.id}`, `person_id[]=${b.id}&me=${b.id}`, `month=${THIS}&person_id=${b.id}`]) tried.push(JSON.stringify((await call('GET', `/api/me/pay?${s}`, null, seen.get(a.id).me)).body) === JSON.stringify(hisPay));
-  check('no parameter brings another man\u2019s pay', tried.every(Boolean) && hisPay.base !== other.base, tried);
+  check('no parameter brings another man\u2019s pay', tried.every(Boolean) && (FIRST || hisPay.base !== other.base), tried);
   const steal = await call('POST', '/api/me/questions', { about: 'pay', month: THIS, ref: other.lines[0].ref, reason: 'amount', note: 'made up note', person_id: b.id }, seen.get(a.id).me);
   check('nor another man\u2019s line', steal.status === 404 && steal.body.error === 'no_line', steal.body);
   const his = seen.get(a.id).me; const [e1, e2] = [await call('GET', `/api/pay/driver?person=${b.id}`, null, his), await call('GET', '/api/driver-questions', null, his)]; check('and the office\u2019s pages are shut to him', e1.status === 403 && e2.status === 403);

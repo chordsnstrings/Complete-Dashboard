@@ -43,7 +43,8 @@ const today = new Date(Date.now() + 4 * 3600e3).toISOString().slice(0, 10); cons
 const run = async (mm) => (await get(`/api/pay/run?month=${mm}`)); const who = (d, id) => d.runs.at(-1).people.find((p) => p.person_id === id);
 
 const [seed] = await q('SELECT rules FROM pay_rule_version ORDER BY id LIMIT 1');
-await q(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, approved_by, approved_at) VALUES ($1, $2, 'made up', 'one', 'two', now())`, [M3, JSON.stringify({ ...seed.rules, first_paid_month: '2026-01-01' })]);
+/* December 2026 has the operator's own rules, a trial: among these months it needs a version of its own over them. */
+for (const from of [M3, ...(M3 < '2026-12-01' && M >= '2026-12-01' ? ['2026-12-01'] : [])]) await q(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, approved_by, approved_at) VALUES ($1, $2, 'made up', 'one', 'two', now())`, [from, JSON.stringify({ ...seed.rules, first_paid_month: '2026-01-01' })]);
 for (const id of [1, 2, 3, 4]) await person(id);
 /* M2. 1: two fares of 1,000.00 with 100.00 of commission on each, one of them on a
    day Uber has not sent. 2: 1,000.00 and a trip without a fare. 3: complete. 4: a

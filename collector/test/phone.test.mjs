@@ -350,7 +350,7 @@ check('activate retires every cache that is not this version',
   const m = readFileSync(`${PUB}/m/app.js`, 'utf8');
   /* …and never under a half-filled form: the new version waits for it. */
   check('the page reloads once when a new worker takes control, and not under a form being filled in',
-    /controllerchange[\s\S]{0,300}if \(typed\(\)\) setTimeout\(go, 5000\); else location\.reload\(\)/.test(m));
+    /controllerchange'[\s\S]{0,460}if \(typed\(\)\) setTimeout\(go, 5000\); else location\.reload\(\)/.test(m));
   check('…guarded, because the reload brings up a worker that fires it again',
     /let reloading = false;[\s\S]{0,260}if \(reloading\) return;/.test(m),
     'an unguarded reload here is a boot loop on a screen a reader cannot leave');

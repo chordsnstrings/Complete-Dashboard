@@ -49,7 +49,7 @@ import { SETTING_DEFS, envOnlyReason } from '../src/settings.js';
    api/cancellation_sql.js, which carries the measurements. */
 import { CANCEL_CASE, DROPPED_SQL, DECLINED_SQL } from './cancellation_sql.js';
 import { win, winDays, dubaiSpanSql, grainOf, previousWindow, foldGrain,
-  isPeriod, periodPartial } from './window.js';
+  isPeriod, periodPartial, monthLast, monthNow, monthPartial } from './window.js';
 import { rollupGrainSql, rollupState, refreshRollups } from '../src/rollup.js';
 import { yearOnYear, sameChannels } from '../src/seasonal.js';
 import { CONTEXT as CITY_CONTEXT } from '../src/dubai_tourism.js';
@@ -5664,7 +5664,10 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
   const byMonth = new Map(observed.map((r) => [key(r.m), r]));
   const bounds = [...(observed.length ? [key(observed[0].m), key(observed[observed.length - 1].m)] : []),
     ...(stmtSpan[0]?.a ? [stmtSpan[0].a, stmtSpan[0].b] : [])].sort();
-  const first = new Date(bounds[0]), last = new Date(bounds[bounds.length - 1]);
+  /* No later than this month: on 30 December one statement row of AED 0.01 was already
+     dated in January, and #causes drew January 2027 as a month with no booking held. */
+  const until = [bounds[bounds.length - 1], monthNow()].sort()[0];
+  const first = new Date(bounds[0]), last = new Date(until);
   /* The first and last months of any record are partial by construction: the
      data starts and ends mid-month. Collection here begins on 21 August, so
      that month holds eleven days and September reads as +344% against it —
@@ -5719,10 +5722,6 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
          AND ($2::text IS NULL OR fleet_id=$2)`, [req.query.platform || null, trendFleet]);
   }
   const spanFrom = span.a || null, spanTo = span.b || null;
-  const lastOf = (ym) => {
-    const [y, mo] = ym.split('-').map(Number);
-    return `${ym}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, '0')}`;
-  };
   const dayDiff = (a2, b2) => Math.round((Date.parse(b2) - Date.parse(a2)) / 864e5) + 1;
 
   /* Money, per month, both channels — the trend line on the page whose job is
@@ -5897,7 +5896,7 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
     const k = key(d);
     const row = byMonth.get(k);
     const inc = incomeByMonth.get(k) || {};
-    const monthFrom = `${k}-01`, monthTo = lastOf(k);
+    const monthFrom = `${k}-01`, monthTo = monthLast(k);
     /* Whether the BOOKING record reaches this month at all, which is a
        different question from whether it covers the whole of it.
        ─────────────────────────────────────────────────────────────────────
@@ -5933,8 +5932,10 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
     const outsideBookings = !row || !spanFrom ? null
       : spanFrom > monthTo ? 'before'
         : (spanTo && spanTo < monthFrom) ? 'after' : null;
-    const partial = !!row && !outsideBookings
-      && ((spanFrom && spanFrom > monthFrom) || (spanTo && spanTo < monthTo));
+    const partial = !!row && !outsideBookings && monthPartial(k, spanFrom, spanTo);
+    /* On a month's last day every day of it has a booking and the last is still being
+       collected: "31 of its 31 days" is no reason to call it short, so no count. */
+    const allDays = !((spanFrom && spanFrom > monthFrom) || (spanTo && spanTo < monthTo));
     months.push(row
       ? { ...row, m: k, no_data: false,
           // True where the record itself starts or ends inside this month, so
@@ -5950,7 +5951,7 @@ app.get('/api/trend/monthly', wrap(async (req, res) => {
              construction; the Math.max(1, ...) that used to stand here is
              exactly what turned a month the record never reached into "1 of 31
              days collected". */
-          days_in_record: partial
+          days_in_record: partial && !allDays
             ? dayDiff(spanFrom > monthFrom ? spanFrom : monthFrom,
               spanTo < monthTo ? spanTo : monthTo)
             : null,

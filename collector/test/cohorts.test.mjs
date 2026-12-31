@@ -284,6 +284,10 @@ for (const [file, key] of [
   check('a tile carrying a cohort renders as a link', /a\.kpi|tag = to \? 'a'/.test(ui));
   const app = readFileSync(new URL('../api/public/app.js', import.meta.url), 'utf8');
   check('the router has a cohort view', app.includes('V.cohort'));
+  /* Every label is a name ("Drove, no fare", "Licence expiring"), so it cannot follow "Nobody is" (2026-12-30). */
+  const page = readFileSync(new URL('../api/public/cohort.js', import.meta.url), 'utf8');
+  check('an empty group is said by its own name, and a group of cars is not "nobody"',
+    page.includes("`${c.label}: ${c.kind === 'vehicle' ? 'no vehicle' : 'nobody'} in this window`") && !/Nobody is \$\{c\.label/.test(page));
   check("and titles it rather than falling through to VIEWS[0]", app.includes("state.view === 'cohort'"));
 }
 

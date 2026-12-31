@@ -10125,7 +10125,7 @@ see no reason to press on Off the road. Nobody met it: signing in is optional, n
 aside, the claim and the times of the shifts stay with the garage. `test/reach_routes.test.mjs` section 5, `test/offroad_buttons.test.mjs`,
 `test/accidents_page.test.mjs` section 7: each failed with the released files put back.
 
-## HRFIRST — one licence, one date, on every page: BUILT 2026-12-30, not deployed
+## HRFIRST — one licence, one date, on every page: LIVE since 2026-12-30 14:59:35 UTC (PR 117, `f62e6e7`)
 
 Found by comparing the live pages after PR 116. Drivers said 90 licences had expired and Compliance 58, on the same
 day: Compliance has put HR's date before a platform's since 2026-09-23 (the operator's decision then), Drivers read
@@ -10143,16 +10143,28 @@ Asked the same day, the operator: "Use HR dates first".
   Safety (papers, but not HR's list), Operations and Dispatch read nothing, on Drivers exactly as on Compliance. A page
   that may not show the date says so; it no longer says that nobody filed one.
 
-| on production, 2026-12-30 | before | reckoned after |
+| on production, 2026-12-30 | before | after |
 |---|---|---|
-| Drivers: expired | 90 | 58, the same people as Compliance |
+| Drivers: expired | 90 | 58, person by person the same as Compliance |
 | Drivers: drove since 1 December, expired | 26 | 6 |
-| Drivers: no date at all | 177 | 101 |
-| Driver economics: expired | 95 | 7 (it lists only who worked or was paid; most of the 95 were the filler) |
+| Drivers: no date at all | 177 | 100 |
+| Drivers: only the hotel channel's filler | 34 | 22 |
+| Driver economics: expired | 95 | 20, all of them among the 58 |
 
-The reckoning takes HR's dates and the platforms' real ones from `/api/compliance/drivers` and lays them over the live
-answers of the two pages. Drivers and Compliance were opened with it at 1500: both say 58 (Compliance as 4 driving this
-week and 54 not).
+Read before and after the deploy, 323 drivers both times: no driver has another date on Drivers than on Compliance, none
+another on Driver economics than on Drivers, no 1 Jan 2026 is left on Driver economics, and names, ratings, cars and
+lifetime trips are as they were. The date is HR's for 145 drivers and a platform's for 78. Opened at 1500 (Drivers,
+Compliance, Driver economics, the group), 820 (Drivers) and on the phone: nothing thrown, nothing wider than the screen.
+
+Two things to know. (1) Driver economics was reckoned at 7 before the deploy and is 20: the reckoning met people only by the
+accounts Compliance lists, and 11 of the 20 are on that page by another account; the code goes by the person. (2) The two
+answers read HR's list as well now, which takes about 0.4 s (`/api/hr-roster` 0.9 s with 0.4 s of travel); three
+readings after the deploy: Drivers 1.5 to 2.1 s, Driver economics 2.2 to 3.1 s, one reading of each before it 1.8 and 1.9 s.
+
+The full suite with the browser tests before the release: 662 files, 27,957 checks, one failing (`answers.test.mjs` held the
+old words of Drivers' basis line), and GitHub's run found `mockapi.test.mjs` (the mock lacked `licence_source`). Both were
+the tests' to follow; corrected before the merge. Neither had been in the list of related suites picked by grep.
+
 Proof: `test/licence_filler.test.mjs` section 3 (10 checks), each of the seven parts taken out in a copy and its own
 check seen to fail: Drivers (5 checks), Driver economics, its filler, the sooner of two, the group, the
 group's filler, and the class HR in the access list.
@@ -10180,5 +10192,41 @@ Dispatcher gets the form for many cars, Management gets the file alone.
 anywhere, 22 have a date of another platform that still runs, 5 have one that ran out. Call: one driver's number changed,
 from abroad to a UAE mobile; one is still rung abroad and has no other number. "Check date" is on no page.
 
-**Found by comparing it with Compliance, not changed:** the 90 are the platforms' dates alone. HR's list has a date still
-running for 39 of them, all 26 who drove this month among them, and Compliance, which takes HR first, says 58 (HANDOFF 0.66).
+**Found by comparing it with Compliance:** the 90 are the platforms' dates alone. HR's list has a date still
+running for 39 of them, all 26 who drove this month among them, and Compliance, which takes HR first, says 58. Changed the same day: HRFIRST above.
+
+## SWP117 — What the walk after PR 116 and PR 117 found: BUILT 2026-12-30, not deployed
+
+| Found | Cause | Now |
+|---|---|---|
+| A phone that opens the app for the first time draws the page, goes back to nothing, and draws it again. On production the document was asked for twice, the second time 6.7 and 8.7 s in | `m/app.js` reloaded whenever a worker took the page over, the FIRST one included, when every module had just come from the network. The desktop has skipped that since 2026-11-12 | the phone skips it too, and asks for its first screen through the worker instead (`warmShell()`), so it still opens offline after one visit. A deploy still reloads it, once |
+| On More, the chevron stands under the words of every row (113 rows) | four children in a grid of three columns, since the rows got an icon (PR 110) | four columns |
+| An empty group: "Nobody is drove, no fare in this window" | the group's name set after "Nobody is", for cars too | "Drove, no fare: nobody in this window"; "no vehicle" for cars |
+| "Back to" sometimes opened a long list near its top and not at the row left (Cars: 521 px down, the row at 4,789). Found by the full suite, not by the walk; on the live code too | a list redraws itself when fresh figures arrive. Left at that moment, `wayback.js` wrote down the empty page's place over the reader's own | until a page drawn again has found its place, leaving it keeps the place still owed |
+| On the last day of a month, from its first booking on, that month counted as finished: `#forecast` drew its line through it and lost "so far", Causes and Trends set it beside whole months, Driver retention counted who had "left" by it, and Capacity planned from that line. Found by GitHub's checks at 00:23 Dubai on 31 December; on the live code since the pages were built | four answers asked it each for itself, and only of the record: whole = a booking of the last day is held | one rule, `monthPartial` in `api/window.js`: a month is finished when it is over in Dubai. All four use it |
+| On the 1st `#forecast` would have read "1 whole day; on track for" 31 times the bookings of a few hours | with no whole day yet it fell back to today, a way out meant for a missing day grain | the answer is empty and the page says "no whole day of the current month has been collected yet", as it was written to |
+| Causes drew January 2027 on 30 December, "no booking is held for this month" | the months run to the last statement day held, and one row of AED 0.01 was already dated in January | the months stop at this one |
+| `bin/live-audit.mjs` named two things that were right | `vehicle_driver_day` judged by 45 min though it is on the full pass; the trend's month compared with its first 28 days | judged by 26 h; the same days on both sides |
+
+What the first one gains is the restart, not a faster load: served the same way and warm, old and new were whole at about the same time (0.8 to 1.8 s).
+
+Proof: `test/sw_desktop.test.mjs` section 6 (four checks in Chromium) and its policy check: the guard, the warming and the takeover's reload taken out one
+at a time each failed their own check. `test/phone_menu.test.mjs` (chevron) and `test/cohorts.test.mjs` (sentence) fail on the old files.
+
+`test/way_back.test.mjs` "left during a redraw" makes that moment on purpose and fails on the old file. With two or three runs at a time the old code failed that
+step in 7 of 14 runs (the full suite's among them), the new one in none of 9 at three at a time. Seen once in the old runs and not again: a turn of the wheel lost during a redraw. Not explained.
+
+The full suite with the browser tests on `197c95b`: 662 files, 27,800 checks, two files failing: `way_back` (the above, corrected after it, with its 17
+related suites run again) and `access_pages`, which stopped at once because the test database was off; with it on, 157 of 157. `rls_pg` and `events` report 0
+checks, as before: a role left in this cluster, and a file of real trips that is not on this machine.
+
+`test/forecast_yoy.test.mjs` section 7 makes a month's last and first day on any date; each of the six changes taken out makes its own check fail. The file was run
+with the clock on 15 and 31 December, 1 and 31 January and 2 February.
+
+After the month fix the 181 browser and database files ran again on `17a99fb`: 8,374 checks, one failing, `leavers_page` "approved: the payment is next". The test,
+not the page: after a press it waited half a second and no more. It waits for the answers now; with every answer to a press made 0.9 s late the old wait fails
+and the new one passes 33 of 33.
+
+**A test run alone can fail for the mock's sake:** `phone_render.test.mjs` read two empty screens on a mock just started. `mockapi.mjs` stands still for
+about 9 s on the first question about a person, while it builds its data; in the full suite an earlier test has asked. Ask one question first
+(`/api/driver-notes?person=401`), then run it: 8 of 8.

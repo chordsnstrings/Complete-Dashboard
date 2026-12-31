@@ -336,8 +336,15 @@ check(`every one of the ${declared.length} declared routes answered`,
     /* The schedule is a quarter of an hour. Anything past 45 minutes means the
        collector is not running, and the pages are quietly serving whatever it
        last managed to write. */
-    const stale = roll.filter((r) => r.age_min != null && r.age_min > 45);
-    check('no rollup is more than 45 minutes behind its 15-minute schedule',
+    /* vehicle_driver_day is on the FULL pass only (boot, nightly 02:40 Dubai;
+       src/rollup.js, COVERAGE "IS NOT A ROLLUP TABLE"): a collection run
+       rewrites its own days and leaves no line here. Judged by a day, not by
+       45 minutes: four hours after a boot it read 209 min and was named
+       (2026-12-30), and before that only sweeps run soon after a deploy had
+       been clean. */
+    const FULL_PASS_ONLY = new Set(['vehicle_driver_day']);
+    const stale = roll.filter((r) => r.age_min != null && r.age_min > (FULL_PASS_ONLY.has(r.name) ? 26 * 60 : 45));
+    check('no rollup is more than 45 minutes behind its 15-minute schedule (a day, for the one on the full pass)',
       stale.length === 0, stale.map((r) => `${r.name} ${r.age_min}min`).join(', '));
 
     check('each rollup records the span it covers, so a page can date its answer',
@@ -364,12 +371,19 @@ check(`every one of the ${declared.length} declared routes answered`,
     // the last complete month in the trend against the same month from kpis.
     const last = observed[observed.length - 1];
     if (last) {
-      /* The first 28 days of a month cannot exceed the whole month. Fetched at
+      /* The same days on both sides: the 1st to today, or to the month's end.
+         It asked for the 1st to the 28th against the whole month, which is one
+         window for 28 days and another after them: 22,274 against 20,620 on
+         30 December, two days of trips and no drift. Fetched at
          one version, because the trend reads a rollup and kpis computes live:
          a refresh landing between the two requests makes the rollup look three
          trips short of a window inside it, which is not a defect in either. */
+      const today = new Date(Date.now() + 4 * 36e5).toISOString().slice(0, 10);          // Dubai
+      const [yy, mm] = last.m.split('-').map(Number);
+      const end = new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
+      const upTo = today < end ? today : end;
       const [tr2, partial, aligned] = await getPair(
-        '/api/trend/monthly', `/api/kpis?from=${last.m}-01&to=${last.m}-28`);
+        '/api/trend/monthly', `/api/kpis?from=${last.m}-01&to=${upTo}`);
       const m = (tr2.body?.months || []).find((x) => x.m === last.m);
       if (aligned && m && N(partial.body?.trips)) {
         /* Close, not equal. The trend reads a rollup — a snapshot taken when it
@@ -388,7 +402,7 @@ check(`every one of the ${declared.length} declared routes answered`,
         const drift = Math.abs(N(m.trips) - N(partial.body.trips)) / N(partial.body.trips);
         check('the trend month and a live count of it agree to within one percent',
           drift < 0.01,
-          `trend ${m.m}=${m.trips} vs kpis 1st-28th=${partial.body.trips} (${(drift * 100).toFixed(2)}%)`);
+          `trend ${m.m}=${m.trips} vs kpis 1st to ${upTo}=${partial.body.trips} (${(drift * 100).toFixed(2)}%)`);
       } else {
         check('the trend and kpis could be read at one data version', aligned,
           `${tr2.version} vs ${partial.version}`);

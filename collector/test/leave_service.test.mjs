@@ -223,7 +223,7 @@ console.log('\n7. the rules themselves');
 
 console.log('\n8. a pay run with somebody who had no pay');
 {
-  const [v] = await q(`SELECT rules FROM pay_rule_version ORDER BY id LIMIT 1`); if (M < '2026-12-01') await q(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, approved_by, approved_at) VALUES ('2026-01-01', $1, 'made up for the test', 'one', 'two', now())`, [JSON.stringify({ ...v.rules, first_paid_month: '2026-01-01' })]);
+  const [v] = await q(`SELECT rules FROM pay_rule_version ORDER BY id LIMIT 1`); /* December 2026 has the operator's own rules, a trial: a version of its own over them, as in mock_pay.mjs. */ if (M < '2027-01-01') await q(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, approved_by, approved_at) VALUES ($2::date, $1, 'made up for the test', 'one', 'two', now())`, [JSON.stringify({ ...v.rules, first_paid_month: '2026-01-01' }), M < '2026-12-01' ? '2026-01-01' : M]);
   const r = await save('/api/pay/run/prepare', { month: M }); check('he is counted in the sentence and is in no line', r.status === 200 && r.body.idle >= 1 && /nothing to be paid/.test(r.body.sentence) && !(await q('SELECT name FROM pay_run_person')).some((p) => p.name === 'Test Driver Three'), r.body);
   const a = await save('/api/pay/run/approve', { id: r.body.id }, 'haseeb'); check('and the others are approved: one driver without pay used to stop them all', a.status === 200 && a.body.drivers === 1 && a.body.pay === 3800, a.body);
 }

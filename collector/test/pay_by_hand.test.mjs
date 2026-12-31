@@ -176,7 +176,8 @@ const books = async (id) => Object.fromEntries((await q(`SELECT book, sum(amount
 const lines = (id) => q(`SELECT type_code AS t, amount::float AS a FROM driver_ledger WHERE person_id = $1 AND source_ref LIKE 'pay_run:%' ORDER BY id`, [id]);
 {
   const [seed] = await q('SELECT rules FROM pay_rule_version ORDER BY id LIMIT 1');
-  const version = (paid) => q(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, approved_by, approved_at) VALUES ($1, $2, 'made up', 'one', 'two', now())`, [M3, JSON.stringify({ ...seed.rules, first_paid_month: paid })]);
+  /* December 2026 has the operator's own rules, a trial: among these months it needs a version of its own over them. */
+  const version = async (paid) => { for (const from of [M3, ...(M3 < '2026-12-01' && M >= '2026-12-01' ? ['2026-12-01'] : [])]) await q(`INSERT INTO pay_rule_version (effective_month, rules, what_changed, prepared_by, approved_by, approved_at) VALUES ($1, $2, 'made up', 'one', 'two', now())`, [from, JSON.stringify({ ...seed.rules, first_paid_month: paid })]); };
   await version(NOW);
   for (const id of [1, 2, 3, 4, 5]) await person(id);
   await person(6, 'company', 'commissioned', { make: 'Lexus', wallet: false }); await person(7, 'company', 'commissioned', { wallet: false }); await person(8); await person(9);

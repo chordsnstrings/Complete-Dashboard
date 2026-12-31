@@ -93,6 +93,8 @@ import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
 import { dubaiIso } from '../src/util.js';
+import { monthLast, monthPartial } from '../api/window.js';
+import { readFileSync } from 'node:fs';
 
 let pass = 0, fail = 0;
 const check = (n, ok, x = '') => { ok ? (pass++, console.log(`  ✓ ${n}`)) : (fail++, console.log(`  ✗ ${n} ${x}`)); };
@@ -302,8 +304,10 @@ check('and the months that cannot be scored each say why',
   (b.model_scores.unscorable || []).every((u) => u.reason),
   JSON.stringify(b.model_scores.unscorable?.slice(-1)));
 
+/* On the 1st no day of the month is whole yet and there is no run rate to check;
+   section 7 makes that day, and the month's last one, on any date. */
 /* ── 3. the run rate excludes the day still being collected ─────────── */
-{
+if (dayNo > 1) {
   const ip = b.in_progress;
   check('the month in progress is reported', !!ip, JSON.stringify(ip));
   check('the run rate is built from whole days only',
@@ -322,7 +326,7 @@ check('and the months that cannot be scored each say why',
 }
 
 /* ── 4. scored against the same days a year earlier ─────────────────── */
-{
+if (dayNo > 1) {
   const sdy = b.same_days_year_ago;
   check('the month in progress is scored against the same days a year earlier',
     !!sdy && sdy.through_day === dayNo - 1 && sdy.ly_same_days > 0,
@@ -399,6 +403,53 @@ check('and the months that cannot be scored each say why',
   check('a channel with no bookings still refuses, about that channel only',
     none.body.ok === false && /careem/.test(none.body.reason) && none.body.filtered === true,
     JSON.stringify(none.body.reason));
+}
+
+/* ── 7. the first and the last day of a month (2026-12-31) ─────────────────
+   A month was whole once a booking of its last day was held: from the first ride
+   after midnight on the 31st December was fitted as a finished month, its "so far"
+   gone. Both days are made here whatever the date is. */
+{
+  const at = (iso) => Date.parse(`${iso}+04:00`);
+  const p = (...a) => monthPartial(...a);
+  check('a month with a day still to run is not whole, though its last day has a booking',
+    p('2026-12', '2025-01-01', '2026-12-31', at('2026-12-31T00:30:00')) === true
+    && p('2026-12', '2025-01-01', '2026-12-31', at('2026-12-31T23:59:00')) === true);
+  check('…and is whole the moment the next one starts in Dubai',
+    p('2026-12', '2025-01-01', '2027-01-01', at('2027-01-01T00:01:00')) === false
+    && p('2026-02', '2025-01-01', '2026-02-28', at('2026-03-01T00:01:00')) === false);
+  check('…a month the record starts or ends inside is short whatever the day is',
+    p('2025-01', '2025-01-05', '2026-12-31', at('2027-03-01T09:00:00')) && p('2026-11', null, '2026-11-20', at('2027-03-01T09:00:00')));
+
+  const end = monthLast(curM); const lastRide = `${end}T00:20:00+04:00`;
+  await q(`INSERT INTO rollup_day (day, platform, fleet_id, bookings, trips) VALUES ($1::date,'*','*',3,3) ON CONFLICT DO NOTHING`, [end]);
+  for (const [k, when] of [[-2, `${addM(curM, -2)}-05T10:00:00+04:00`], [-1, `${addM(curM, -1)}-05T10:00:00+04:00`], [0, lastRide]]) {
+    await q(`INSERT INTO trip (platform, external_id, fleet_id, plate, driver_ext_id, driver_name, requested_at, distance_km, status, price)
+             VALUES ('bolt', $1, 'ecosine', 'L1', 'd-one', 'Driver One', $2, 9, 'completed', 30)`, [`edge${k}`, when]);
+  }
+  const f = (await get('/api/forecast?horizon=11')).body;
+  check('the last day: the forecast does not fit the month still running',
+    !f.months_used.includes(curM) && f.current_month?.m === curM, JSON.stringify([f.months_used.slice(-2), f.current_month]));
+  if (dayNo > 1) check('…and still reports it so far', f.in_progress?.m === curM && f.same_days_year_ago != null, JSON.stringify(f.in_progress));
+  const tm = (await get('/api/trend/monthly')).body.months.find((m) => m.m === curM);
+  check('…Causes and Trends mark it as part of a month, with no "31 of its 31 days"',
+    tm?.partial_month === true && tm.days_in_record === null, JSON.stringify([tm?.partial_month, tm?.days_in_record]));
+  await q(`INSERT INTO driver_statement_day (platform, fleet_id, driver_name, driver_ext_id, day, net, source)
+           VALUES ('uber', 'ecosine', 'Driver One', 'd-one', $1::date, 0.01, 'statement')`, [`${addM(curM, 1)}-01`]);
+  const ms = (await get('/api/trend/monthly?days=1')).body.months.map((m) => m.m);
+  check('…a statement row dated next month does not draw next month', ms.length > 0 && ms.at(-1) <= curM, ms.at(-1));
+  const rt = (await get('/api/retention')).body;
+  check('…and nobody has left by it', rt.current_month_excluded === curM, JSON.stringify([rt.ok, rt.reason, rt.current_month_excluded]));
+  const own = ['forecast_routes', 'capacity_routes', 'retention_routes', 'server'].filter((n) => {
+    const src = readFileSync(new URL(`../api/${n}.js`, import.meta.url), 'utf8');
+    return !/monthPartial\(/.test(src) || /partial_month\s*=\s*\(|lastOf = /.test(src);
+  });
+  check('…by the one rule, in all four answers', !own.length, own.join(' '));
+
+  await q(`DELETE FROM rollup_day WHERE day >= $1::date AND day <> $2::date`, [`${curM}-01`, today]);
+  const one = (await get('/api/forecast?horizon=10')).body;
+  check('the first day: no whole day yet, so no "so far" and no projection from a few hours',
+    one.in_progress === null && one.same_days_year_ago === null && one.current_month?.m === curM, JSON.stringify([one.in_progress, one.same_days_year_ago]));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -277,7 +277,9 @@ export async function renderCohort(root, key) {
     claim: rows.length
       ? `${c.kind === 'vehicle' ? countOf(rows.length, 'vehicle')
         : countOf(rows.length, 'person', 'people')} — ${lapsedLic ? 'licence expired or expiring' : c.label.toLowerCase()}`
-      : `Nobody is ${c.label.toLowerCase()} in this window`,
+      /* The label is a name, not a word that follows "is": it read "Nobody is
+         drove, no fare in this window" (2026-12-30), and of cars too. */
+      : `${c.label}: ${c.kind === 'vehicle' ? 'no vehicle' : 'nobody'} in this window`,
     figure: fmt(rows.length),
     unit: c.kind === 'vehicle' ? plural(rows.length, 'vehicle') : plural(rows.length, 'person', 'people'),
     tone: rows.length ? 'warn' : 'good',

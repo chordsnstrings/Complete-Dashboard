@@ -20,17 +20,26 @@ const srv = mock.listen(0); await new Promise((r) => srv.once('listening', r)); 
 const api = async (p) => (await fetch(base + p)).json();
 const aed = (v) => `AED ${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 await api('/api/leavers');
-const browser = await launchChromium(); const errs = [];
+const browser = await launchChromium(); const errs = []; const waiting = new Map();
 async function open(hash, { w = 1440, ui = 'desktop', dark = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: 1000 }, serviceWorkers: 'block', colorScheme: dark ? 'dark' : 'light', ...(ui === 'phone' ? { isMobile: true, hasTouch: true } : {}) });
-  const page = await ctx.newPage(); page.on('pageerror', (e) => errs.push(`${hash}: ${String(e).slice(0, 200)}`));
+  const page = await ctx.newPage(); const asked = new Set(); waiting.set(page, asked);
+  page.on('request', (r) => asked.add(r)); for (const e of ['requestfinished', 'requestfailed']) page.on(e, (r) => asked.delete(r));
+  page.on('pageerror', (e) => errs.push(`${hash}: ${String(e).slice(0, 200)}`));
   if (dark) await page.addInitScript(() => { try { localStorage.setItem('theme', 'dark'); } catch { /* none */ } });
   await page.goto(`${base}/?ui=${ui}#${hash}`, { waitUntil: 'networkidle' }); await page.waitForSelector('[data-panel]', { timeout: 6000 }).catch(() => {}); await page.waitForTimeout(400);
   return { page, close: () => ctx.close() };
 }
 const P = (k) => `[data-panel="${k}"]`; const box = (k) => `[data-field="${k}"] :is(input:not(.tl-i),select,textarea)`;
 const words = async (page, sel = '#view') => ((await page.locator(sel).first().innerText({ timeout: 2000 }).catch(() => '')) || '').replace(/\s+/g, ' ').trim();
-const settle = async (page) => { await page.waitForLoadState('networkidle'); await page.waitForTimeout(500); };
+/* Until every answer asked for has come and been drawn. waitForLoadState('networkidle')
+   is a page's FIRST load only: after a press it answers at once, and what was left was
+   half a second, too short once in a full run (2026-12-31, "approved: the payment is
+   next"). Proved with every answer to a press made 0.9 s late: the old wait fails. */
+const settle = async (page) => {
+  let still = 0; for (let i = 0; i < 300 && still < 4; i += 1) { await page.waitForTimeout(100); still = waiting.get(page)?.size ? 0 : still + 1; }
+  await page.waitForTimeout(100);
+};
 const press = async (page, scope, name) => { await pressed(page.locator(scope).getByRole('button', { name, exact: true }).first()); await settle(page); };
 const by = (page, scope, who) => page.locator(`${scope} [data-by="${who}"]`).first().click();
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true }); };

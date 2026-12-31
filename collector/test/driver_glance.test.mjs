@@ -56,7 +56,8 @@ console.log('\nthe money');
   const m = by(moneyTiles(D({ worked: false, k: {}, S: { days: [], places: { driver: { collected: 0 }, owed_platforms: { value: 0, lands: [] }, owed_hotels: { value: 0 } } } }), { pd: PD }));
   check('a driver without a booking is not told every platform has paid', m[T.STILL_OWED].na === 'no booking in these dates' && m[T.CASH_FARES].na === 'no booking in these dates', [m[T.STILL_OWED], m[T.CASH_FARES]]);
 }
-check('the target says the share, the two amounts and the day', targetTile({ so_far: { target: 5000, gross: 4000, pct: 80, through: '2026-12-27' } }).value === '80%' && /to 27 Dec$/.test(targetTile({ so_far: { target: 5000, gross: 4000, pct: 80, through: '2026-12-27' } }).sub));
+/* This year's date: a day of another year is written with its year. */
+check('the target says the share, the two amounts and the day', targetTile({ so_far: { target: 5000, gross: 4000, pct: 80, through: `${new Date().getFullYear()}-12-27` } }).value === '80%' && /to 27 Dec$/.test(targetTile({ so_far: { target: 5000, gross: 4000, pct: 80, through: `${new Date().getFullYear()}-12-27` } }).sub));
 check('…and nothing at all to a role that is not told what drivers earn', targetTile({ _err: { name: 'WithheldError' } }) === null && targetTile({ so_far: null, why_not: null }) === null);
 
 console.log('\nthe work');

@@ -88,6 +88,22 @@ part('a hand on the page', async () => {
 
 /* Two fresh answers close together, as when a collector has just finished: the page is
    drawn twice, the second time while the first is a skeleton at the top. */
+/* Left while the page is drawn again: nothing is on it yet, and the place of that empty
+   page was written over the reader's own (2026-12-30). The state is made as app.js makes
+   it, keep and empty and hold, and the page is left in the same breath. */
+part('left during a redraw', async () => {
+  const { ctx, page } = await open('vehicles'); const at = await press(page, '#view tbody a[href^="#vehicle/"]');
+  await page.goBack(); await ready(page); await where(page, at);
+  await page.evaluate(async () => {
+    const way = await import('/wayback.js'); const v = document.getElementById('view');
+    way.wayKeep(); v.innerHTML = ''; scrollTo(0, 0); way.wayHold(v); history.forward();
+  });
+  await page.waitForFunction(() => location.hash.startsWith('#vehicle/')); await ready(page);
+  await page.click('#crumb a.bk'); await ready(page); const d = await where(page, at);
+  check('a list left while it is drawn again is come back to at the reader\u2019s row, not at the empty page\u2019s place',
+    d.hash.startsWith('#vehicles') && Math.abs(d.top - at.top) <= 2 && d.focus, JSON.stringify([at, d])); await ctx.close();
+});
+
 part('fresh figures', async () => {
   const { ctx, page } = await open('drivers'); await page.waitForTimeout(1500); await page.evaluate(() => scrollTo(0, 900)); await page.waitForTimeout(300); const y0 = await page.evaluate(() => scrollY);
   const fresh = () => page.evaluate(() => window.dispatchEvent(new CustomEvent('data:refreshed', { detail: { path: '/api/kpis' } })));

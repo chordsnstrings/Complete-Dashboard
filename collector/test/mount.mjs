@@ -26,7 +26,7 @@ import { readFileSync, readdirSync } from 'node:fs';
    assertion of every route test. */
 import { CANCEL_CASE, DROPPED_SQL, DECLINED_SQL } from '../api/cancellation_sql.js';
 import { win, winDays, dubaiSpanSql, grainOf, previousWindow, foldGrain, GRAINS, PERIODS,
-  isPeriod, periodPartial } from '../api/window.js';
+  isPeriod, periodPartial, monthLast, monthNow, monthPartial } from '../api/window.js';
 import { rollupGrainSql } from '../src/rollup.js';
 /* #causes: which months are one business, the city's own figures, and one row an event. */
 import { yearOnYear, sameChannels } from '../src/seasonal.js';
@@ -191,7 +191,7 @@ export async function mountAll(db, { serverRoutes = true, inject = {}, pre = nul
   const injected = {
     q, wrap, range, F, FB, W, DAYWIN, CANON, quote, endOfDay, requireAdmin, win, winDays,
     dubaiSpanSql, CANCEL_CASE, DROPPED_SQL, DECLINED_SQL,
-    grainOf, previousWindow, foldGrain, GRAINS, PERIODS, isPeriod, periodPartial,
+    grainOf, previousWindow, foldGrain, GRAINS, PERIODS, isPeriod, periodPartial, monthLast, monthNow, monthPartial,
     isAdmin, redactSettings, secretField, redactSampleValue, RAW_ALIASES, spanGaps, lastWholeDay,
     IDENTITY_DOCS, stripIdentity, withheldNote, photoHref, withPhotos, personMap,
     hrForCompliance, driverPapers, countPapers, DRIVER_WARN_DAYS, fleetRoster, rosterFor, excludedPlates, exclusionNote,
