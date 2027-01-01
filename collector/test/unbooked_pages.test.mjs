@@ -28,6 +28,7 @@
        for a choice is named in the first line";
      mock_unbooked.mjs, `!x.c.choose_one` out of conf → "in no total here" (the
        real one is held by test/unbooked_routes.test.mjs, section 10). */
+import './clock_midmonth.mjs';
 import { launchChromium } from './browser.mjs';
 import { app } from '../mockapi.mjs';
 import { reviewLine, stepsOf, whyNamed, sensorWords } from '../api/public/to_review.js';

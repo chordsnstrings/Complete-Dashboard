@@ -3951,3 +3951,33 @@ late carry their meaning in words, not in a sign.
 
 **Not covered, and why:** a hotel's own page (`property/…`) has no address with data to open. No booking held names its hotel (COVERAGE: the channel
 stopped sending it), so the walk opens the mock's id and gets a rightful 404. The same holds for a handover, a hotel invoice and a garage visit: none is recorded yet.
+
+## Production sweep after PR 118 — 2026-12-31
+
+Read-only, through `bin/prod-mirror.mjs`, 02:49 to 03:47 UTC (06:49 to 07:47 in Dubai), on `35086e8`, in four lanes side by side. Production did not restart;
+`/api/health` answered every 45 s, the slowest once in 1.99 s, otherwise within 0.9 s. Each pass was compared with the one of 30 December, finding by finding.
+
+| Pass | Result |
+|---|---|
+| Endpoints (`page-audit`), 7 and 30 days, 1,124 calls | no 5xx; the same 122 as before that need an id or only take a change |
+| Live invariants (`live-audit`), 1–30 December | 47 hold, two more than before: the two false alarms corrected in SWP117 are gone. The five known ones remain (people 116 against 121 twice, trips 21,939 against 21,971 between two reads, forecast percentages, addresses that need an id) |
+| Every page drawn at 1500 px light, 820 px dark and phone 390 px light, 233 addresses each | none broken, nothing thrown (one page had crashed the pass on the phone the day before; not this time). More panels counted as slow (24, 22 and 17 against 11, 10 and 11): four lanes instead of three. The 18 still loading were opened again two at a time: each filled in, in 3 to 15 s, one driver page in 29 s; that page by itself takes 5 to 9 s, as before |
+| Figures against the API (`numbers-audit`), 233 addresses at 1500 and 390 px | no wrong figure; the known false ones (Tesla control's days, Document expiry's phone numbers, Top earners at 390 px) |
+| Links, 233 addresses | none malformed |
+| Cut lists (`slice-audit`) | 15, one named, known: "Who is holding cash" |
+
+**Nothing new.** Known and left: a panel 3 to 4 px too wide at 390 px, on 27 pages.
+
+## The first day of a month and of a year, looked at on production — 2027-01-01
+
+Read-only, through `bin/prod-mirror.mjs`, 04:10 to 04:31 UTC (08:10 to 08:31 in Dubai), on `35086e8`: 231 addresses at 1500 px and on the phone at 390 px, and `live-audit`.
+
+| Pass | Result |
+|---|---|
+| Every page drawn | none broken, nothing thrown; `/api/health` within 0.73 s and no restart |
+| Live invariants | 49 hold, two known ones do not |
+| The pages that had changed most since the day before (17), opened alone | each fills in, and says why it is empty: the year is hours old. To do, Month target and Today read right; nothing was set back to zero wrongly |
+| The month rules (SWP117) | right on Forecast, Capacity, Trends and Driver retention |
+
+**Two findings**, both in FIX-STATUS JAN1: the first line of Finance and of Where the money is, and Forecast without a figure for January. Causes shows a steep fall from December to January and is
+right: the row says January holds 1 of its 31 days and that it is no change in the business.

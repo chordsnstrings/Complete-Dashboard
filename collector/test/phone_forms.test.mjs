@@ -106,7 +106,7 @@ console.log('\ntaking cash, with the connection dropping at the worst moment');
   await p.locator('.m-collect').first().click();
   const filled = await p.evaluate(() => [document.querySelector('.m-picked strong')?.textContent, document.querySelector('.m-amount').value, document.querySelector('.m-picked').innerText]);
   check('a tap on a driver to collect from fills in him and what he holds', filled[0] === first[0] && `AED ${Number(filled[1]).toLocaleString('en-US', { minimumFractionDigits: 2 })}` === first[1], JSON.stringify([first, filled]));
-  check('and the form says he holds it, since when', /He holds (at most )?AED [\d,.]+, since \d+ \w{3}\./.test(filled[2]), filled[2]);
+  check('and the form says he holds it, since when', /He holds (at most )?AED [\d,.]+, since \d+ \w{3}( \d{4})?\./.test(filled[2]), filled[2]);
   await p.locator('.m-supervisors .m-chip').first().click();
   await p.locator('.m-amount').fill('750');
   await p.locator('.m-file').setInputFiles(photo);

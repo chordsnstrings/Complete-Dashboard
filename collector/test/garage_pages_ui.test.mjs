@@ -135,7 +135,7 @@ console.log('A question opens a filled-in visit');
   const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/garage/visit'));
   await page.click('[data-by="hossam"]'); await page.click('#view .depactions .btn.primary'); const body = (await sent).postDataJSON(); await page.waitForURL(/#garage-visit\/\d+/); await settle(page);
   check('what is sent names the car, the question and who recorded it', body.plate === s.plate && body.suggestion_key === s.key && body.by === 'hossam' && body.driver_id === undefined, JSON.stringify(body));
-  check('saving opens the visit', /At Garage C since \d+ \w+ for battery and electrical/.test(await words(page, '#view')), await words(page, '#view'));
+  check('saving opens the visit', /At Garage C since \d+ \w+( \d{4})? for battery and electrical/.test(await words(page, '#view')), await words(page, '#view'));
   check('maintenance starts in repair, and no step is ticked that was not recorded', await page.locator('.g-steps li').count() === 4 && await page.locator('.g-steps li.done').count() === 0);
   check('and the question is answered', !(await api('/api/garage/off-road')).suggestions.some((x) => x.key === s.key));
   check('its Tesla warning is read in full, not folded', /Last warning \S+ \S+/.test(await words(page, '#view')) && !/Last warning Warranty/.test(await words(page, '#view')));

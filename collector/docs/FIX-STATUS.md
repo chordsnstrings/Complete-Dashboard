@@ -10195,7 +10195,13 @@ from abroad to a UAE mobile; one is still rung abroad and has no other number. "
 **Found by comparing it with Compliance:** the 90 are the platforms' dates alone. HR's list has a date still
 running for 39 of them, all 26 who drove this month among them, and Compliance, which takes HR first, says 58. Changed the same day: HRFIRST above.
 
-## SWP117 — What the walk after PR 116 and PR 117 found: BUILT 2026-12-30, not deployed
+## SWP117 — What the walk after PR 116 and PR 117 found: LIVE since 2026-12-31 02:47:20 UTC (PR 118, `35086e8`)
+
+**Seen on production the same morning:** Forecast has December "so far" again (22,374 over 30 whole days, on track for 23,120) and January back at 32,800, from 29,800
+an hour before; Capacity plans on 32,800; Causes ends at December; Driver retention says December is in progress, not counted; a phone's first visit loads once,
+with the worker in charge; 40 of 40 chevrons on More beside their words; "Back to" on Cars returns to the row within a pixel. The files served are ours, byte for byte.
+**Seen on 1 January 2027** (04:10 UTC): the answer gives no month so far, the line is fitted to December, and the page says no whole day has been collected yet; Capacity, Trends and
+Driver retention leave January out as they should. **Not seen yet:** the empty group's sentence on a page (no empty group to open). The walks: AUDIT, 2026-12-31 and 2027-01-01.
 
 | Found | Cause | Now |
 |---|---|---|
@@ -10230,3 +10236,27 @@ and the new one passes 33 of 33.
 **A test run alone can fail for the mock's sake:** `phone_render.test.mjs` read two empty screens on a mock just started. `mockapi.mjs` stands still for
 about 9 s on the first question about a person, while it builds its data; in the full suite an earlier test has asked. Ask one question first
 (`/api/driver-notes?person=401`), then run it: 8 of 8.
+
+## JAN1 — Two sentences that were wrong on the first day of a month: written, on the work branch, NOT live (2027-01-01)
+
+Found by opening every page on 1 January (AUDIT, 2027-01-01). Both are older than PR 118 and show whenever the chosen dates are few.
+
+| Found | Cause | Now |
+|---|---|---|
+| For one day, Finance said that many times the day's Net Revenue "of it is cash held by drivers", a share far above 100%, and the first line of Where the money is counted the same cash | The place "Cash held by drivers" is ALL the cash they hold. The answer names the part from before the dates (`places[drivers].parts` `carried`) and the two sentences did not read it. The figures were right: what was earned and the older cash are what the places hold | `cashOfDates` in `finlines.js`. Both sentences count only the cash of the dates; on Where the money is, settled, cash, owed and the Unreconciled Difference add up to the Net Revenue again, to the fils on that day's figures. Both tiles keep the whole amount and say how much of it is from before these dates |
+| Forecast had no figure for January on 1 January: the list starts at February, and the tile said only that no whole day was collected | the answer has held the running month's forecast (`current_month`) all along; the page never read it | the tile gives the running month by the trend method, with its range, and says no whole day has been collected yet. From the 2nd it is the month so far, as before |
+
+| On the 1st a driver's Target panel said who works the target out, and not that there is no figure yet | the reason was there and was folded behind "1 note", being longer than fifteen words (`focus.js`) | the first line of the panel stays in sight (`driver_target.js`) |
+
+With nothing from before the dates both sentences read as they did. Hand-ins that paid for more than the dates took leave none of their cash with the drivers, and never a minus.
+
+Proof: `test/finance_lines.test.mjs` 10e to 10g and `test/forecast_page.test.mjs` "the first day of a month". Finance's old file fails three of them, the old sum on Where the
+money is one, Forecast's old file one. Looked at with production's data at 1440 and 390 px.
+
+**The browser tests on the first day of a year.** The full browser run on 1 January had 30 of 181 files failing. Each was read before it was changed: one fault in the app (the Target panel, above), the
+rest in the tests. Two causes: a date of last year carries its year, and a month on its first day has nothing in it. The first kind now takes a date with or without its year. For the second,
+`test/clock_midmonth.mjs`, imported first, now moves the clock of the file's browser pages too, not only of its process. Worth knowing when reading a page on the 1st: the
+pay run of the month before holds few people, because most wait for Uber's last day. `own_target.test.mjs` holds the Target panel's line and fails on the old file.
+All 30 pass after the corrections, run again together. Two more of the tests' own faults came out of it: `phone_render` gave every screen a fixed 2.2 s, too little beside two other files, and now
+waits for the content (with every answer held back 2.5 s the old file calls 15 screens empty, the new one none); and the runner said nothing when its practice server on :8099 stopped partway through
+the first run, and now does. Why it stopped is not known; it did not happen again.

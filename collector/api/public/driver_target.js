@@ -28,8 +28,10 @@ export async function driverTarget(root, personId, ask = read) {
       p.body.innerHTML = ''; p.body.append(e?.name === 'WithheldError' ? el('p', 'cap', 'What a driver earns is not shown to your role, so neither is the target.') : note(`The target could not be read: ${e.message}`, 'err')); return; }
     if (!p.body.isConnected) return; p.body.innerHTML = ''; if (said) { p.body.append(note(plainDays(said), 'ok')); said = null; }
     const s = d.so_far; const own = d.now; const hidden = !s && !d.why_not;
-    p.body.append(el('p', 'c-lead', hidden ? 'What a driver earns is not shown to your role, so neither is the target.'
-      : s ? `<b>${esc(aed(s.gross))}</b> of ${esc(aed(s.target))} from the start of ${esc(d.month_name)} to ${esc(dayStr(s.through))}: ${esc(s.pct == null ? '' : `${s.pct}% of target`)}.` : esc(d.why_not)));
+    /* Kept on the page: on the 1st the reason there is no figure yet was folded
+       behind "1 note" for its length, and the panel said nothing. */
+    p.body.append(mustRead(hidden ? 'What a driver earns is not shown to your role, so neither is the target.'
+      : s ? `<b>${esc(aed(s.gross))}</b> of ${esc(aed(s.target))} from the start of ${esc(d.month_name)} to ${esc(dayStr(s.through))}: ${esc(s.pct == null ? '' : `${s.pct}% of target`)}.` : esc(d.why_not), 'c-lead'));
     if (own) p.body.append(mustRead(`Set for this driver: ${esc(aed(own.amount))} a month from ${esc(monthName(own.from_month))}, by ${esc(whoName(own.by))}. ${esc(own.why)}`));
     else if (!hidden) p.body.append(mustRead(`Worked out by the app: an equal part of each day’s target, on the days this driver was active. <a class="lnk" href="${esc(href('month-target'))}">Month target</a> says how.`));
     const may = canDo('watchlist.edit');

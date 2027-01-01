@@ -58,7 +58,7 @@ console.log('\n0 · history.js, in Node');
     /did not load/.test(lineFor({ series: {} }, 'late').spark) && /did not load/.test(lineFor({ failed: true }, 'late').spark));
   const note = sparkNote(s);
   check('the caption: label, span, how much is drawn, why the rest is not, and the basis',
-    note === 'Late, each day, 1 Oct to 6 Oct — 4 of 6 drawn. Not drawn — 1 day: not collected; 1 day: today. B.', note);
+    note.replace(/( Oct) 2026/g, '$1') === 'Late, each day, 1 Oct to 6 Oct — 4 of 6 drawn. Not drawn — 1 day: not collected; 1 day: today. B.', note);
   check('gap reasons are counted, most common first',
     JSON.stringify(gapReasons(S([null, null, 1, 2, null]))) === '[{"why":"not collected","count":2},{"why":"today","count":1}]',
     JSON.stringify(gapReasons(S([null, null, 1, 2, null]))));
@@ -94,7 +94,8 @@ const PAGES = [
      from (2026-12-25, performers.js performerGlance). */
   { hash: 'deposits', tiles: [['Upper limit of cash held (all dates)', 'cash_ceiling'], ['Drivers with a cash fare (all dates)', 'cash_carriers']],
     hero: 'Held over 3 days', primary: '/api/ledger/entries' },
-  { hash: 'cancellations', tiles: [['Cancelled bookings', 'cancelled']], hero: 'Driver cancellation rate', primary: '/api/cancellations' },
+  /* Thirty days: this month alone is one day on the 1st, and one point is no line. */
+  { hash: 'cancellations?days=30', tiles: [['Cancelled bookings', 'cancelled']], hero: 'Driver cancellation rate', primary: '/api/cancellations' },
 ];
 const perDraw = (answers, primary) => {
   const h = answers.filter((a) => a.path === '/api/history').length;
@@ -123,7 +124,7 @@ const lineOf = (page, label) => page.evaluate((l) => {
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const want = (k) => !ONLY || ONLY.includes(k);
 for (const P of PAGES) {
-  const key = P.hash.split('/')[0];
+  const key = P.hash.split(/[/?]/)[0];
   if (!want(key)) continue;
   console.log(`\n#${key}`);
   {

@@ -367,7 +367,7 @@ await (async () => {
     check('…the list says how many it shows, over its own days', m.shown === 'Showing all 4 messages.'
       && JSON.stringify(m.chips) === JSON.stringify([['Last 7 days', 'true'], ['Last 30 days', 'false'], ['Everything', 'false']]), JSON.stringify([m.shown, m.chips]));
     check('…a cash reminder names cash held by the driver, for its day, and links to all the cash they hold',
-      /Cash held by driver \(\d+ \w+\), to hand in: AED 110\.50/.test(m.log) && /^#driver\/p2\/money\b/.test(m.money[0] || ''), JSON.stringify(m.money));
+      /Cash held by driver \(\d+ \w+( \d{4})?\), to hand in: AED 110\.50/.test(m.log) && /^#driver\/p2\/money\b/.test(m.money[0] || ''), JSON.stringify(m.money));
     check('…the rule on numbers is a visible line', /Number used: Uber’s, else HR’s; never a number shared by two people\./.test(m.log));
     check('…no staff code among the driver texts', !/owner@example\.test|password code|mobile check/i.test(m.log), m.log.slice(0, 300));
     check('…the platform and fleet controls, which change nothing here, are not offered', m.bar === 0, String(m.bar));

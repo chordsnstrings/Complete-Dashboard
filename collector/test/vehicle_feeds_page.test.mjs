@@ -110,7 +110,7 @@ check('the columns are the ones asked for',
    hours it is judged over, so a cell is a state and a time (audit #3, #7):
    the source in every cell made each row four lines tall. */
 check('a feed cell is a state and the time of the last reading, nothing else',
-  rows.every((r) => r.text.slice(2, 5).every((t) => /^(SENDING \d+ \w+ \d\d:\d\d|NO DATA IN 24 H \d+ \w+ \d\d:\d\d|NEVER SENT|NO ACCOUNT)$/i.test(t))),
+  rows.every((r) => r.text.slice(2, 5).every((t) => /^(SENDING \d+ \w+( \d{4})? \d\d:\d\d|NO DATA IN 24 H \d+ \w+( \d{4})? \d\d:\d\d|NEVER SENT|NO ACCOUNT)$/i.test(t))),
   JSON.stringify(rows.map((r) => r.text.slice(2, 5))));
 {
   const r = by('Q10001');
@@ -154,7 +154,7 @@ check('a feed cell is a state and the time of the last reading, nothing else',
 }
 {
   const r = by('Q10002');
-  check('a silent feed shows when it was last heard from', /^no data in 24 h \d+ \w+ \d\d:\d\d$/i.test(r?.text[4]), r?.text[4]);
+  check('a silent feed shows when it was last heard from', /^no data in 24 h \d+ \w+( \d{4})? \d\d:\d\d$/i.test(r?.text[4]), r?.text[4]);
   check('a custody driver says which day they drove it', /drove it most on/.test(r?.text[5]), r?.text[5]);
 }
 check('the cars missing a feed come first, as the route ordered them',
@@ -300,7 +300,7 @@ console.log('\none feed down is one fact');
     units: [...document.querySelectorAll('[data-panel="feeds-cabman"] tbody tr')].map((t) => t.children[1].innerText.replace(/\s+/g, ' ')),
   }));
   check('said once, at the top, with the time it stopped and the page that fixes it',
-    got.banner.length === 1 && /^CABMAN: no seat readings from any car since \d+ \w+ \d\d:\d\d\./.test(got.banner[0][0]) && /^#sources/.test(got.banner[0][1] || ''), JSON.stringify(got.banner));
+    got.banner.length === 1 && /^CABMAN: no seat readings from any car since \d+ \w+( \d{4})? \d\d:\d\d\./.test(got.banner[0][0]) && /^#sources/.test(got.banner[0][1] || ''), JSON.stringify(got.banner));
   check('no car is marked for it: the cell says the feed is down, and is not red', got.red === 0 && got.down === 3, JSON.stringify([got.red, got.down]));
   check('no unit is judged on it, except the one that stopped long before the others',
     /^UNIT GONE Unit not seen since/i.test(got.units[0]) && got.units.slice(1).every((x) => /^NOT JUDGED$/i.test(x)), JSON.stringify(got.units));

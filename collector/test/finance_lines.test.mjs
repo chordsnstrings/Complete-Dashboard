@@ -87,6 +87,30 @@ console.log('\nthe Income Statement');
   const { financeVerdict } = await import('../api/public/finance.js');
   check('10d. dates with no fare say so', financeVerdict({ net_revenue: 0, gross_revenue: 0 }, {}).claim === 'No fare is recorded for these dates' && /The fleet kept AED 80\.00 of the AED 100\.00/.test(financeVerdict({ net_revenue: 80, gross_revenue: 100 }, {}).claim), financeVerdict({ net_revenue: 0, gross_revenue: 0 }, {}).claim);
 }
+{
+  /* THE FIRST OF A MONTH (2027-01-01, production): all the cash drivers hold was
+     called a part of one day's Net Revenue, a share far above 100%. The cash from
+     before the dates is the server's own "carried" part. Amounts are made up. */
+  const { financeVerdict, financeTiles } = await import('../api/public/finance.js');
+  const { whereVerdict, placeTile } = await import('../api/public/where.js');
+  const { cashOfDates } = await import('../api/public/finlines.js');
+  const held = (value, carried) => ({ key: 'drivers', label: 'Cash held by drivers', value, at_most: true, at_most_reasons: ['no hand-in is recorded'], parts: [{ key: 'collected', value: 300 }, ...(carried ? [{ key: 'carried', value: carried }] : [])] });
+  const P = { bank: { value: 100 }, office: { value: 50, at_least: true }, drivers: held(9300, 9000), owed_platforms: { value: 500 }, owed_hotels: { value: 40 }, unexplained: { value: 10, reasons: [1] } };
+  const inc = { net_revenue: 1000, gross_revenue: 1200, by_day: [] };
+  const f = financeVerdict(inc, P), w = whereVerdict({ earned: 1000, riders_paid: 1200 }, P);
+  check('10e. Finance calls only these dates’ cash a part of their Net Revenue', /at most AED 300\.00 of it is cash held by drivers/.test(f.claim) && /^30%/.test(f.figure), `${f.claim} ${f.figure}`);
+  check('…and says what drivers hold in all, and how much is older', /hold at most AED 9,300\.00 in all: AED 9,000\.00 is from before these dates/.test(f.sub), f.sub);
+  const n = [...w.claim.matchAll(/AED ([\d,.]+\d)/g)].map((m) => Number(m[1].replace(/,/g, '')));
+  check('…Where the money is: settled, cash and owed, with the difference, add up to Net Revenue', n.length === 4 && Math.abs(n[1] + n[2] + n[3] + 10 - n[0]) < 0.005, w.claim);
+  check('…and the older cash is named beside it', /also hold at most AED 9,000\.00 from before these dates/.test(w.sub), w.sub);
+  const tile = financeTiles({ inc, P }).find((t) => t.label === 'Cash held by drivers'), place = placeTile(P.drivers);
+  check('…both tiles keep all the cash, and say how much is older', [tile, place].every((t) => t.value === 'at most AED 9,300.00' && /^AED 9,000\.00 is from before these dates$/.test(t.sub)), JSON.stringify([tile, place]));
+  const plain = { ...P, drivers: held(300, 0) };
+  check('10f. with no older cash both lines read as before', /at most AED 300\.00 of it is cash held by drivers/.test(financeVerdict(inc, plain).claim) && !/before these dates/.test(financeVerdict(inc, plain).sub + whereVerdict({ earned: 1000 }, plain).sub + placeTile(plain.drivers).sub));
+  const paid = cashOfDates(held(200, 450));
+  check('10g. hand-ins that paid for older cash: nothing of these dates is left, and never a minus', paid.own.value === 0 && paid.before === 200, JSON.stringify(paid));
+  check('…and cash these dates paid back for older days stays whole', cashOfDates(held(200, -50)).own.value === 200 && cashOfDates(held(200, -50)).before === 0);
+}
 check('11. a week is not compared with a week the dates do not hold', !weekOnWeek([{ day: '2026-12-01', net_revenue: 5 }], 'net_revenue', '2026-12-25')?.value);
 
 console.log('\nthe seven report pages');

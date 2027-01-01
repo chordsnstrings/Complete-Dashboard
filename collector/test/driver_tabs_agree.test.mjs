@@ -109,7 +109,7 @@ const same = (...xs) => xs.every((x) => x != null && Math.round(x * 100) === Mat
 const tile = (T, re) => { const k = T.tiles.find((x) => re.test(x.l)); return k ? num(k.t.slice(k.l.length)) : null; };
 const tileText = (T, re) => T.tiles.find((x) => re.test(x.l))?.t || '';
 const line = (T, re) => num(T.lines.find((x) => re.test(x.l))?.v);
-const T = {}; for (const t of ['overview', 'activity', 'territory', 'earnings', 'quality', 'money', 'pay', 'trips', 'record']) T[t] = await open(`driver/p1/${t}?${WIN}`);
+const T = {}; for (const t of ['overview', 'activity', 'territory', 'earnings', 'quality', 'money', 'pay', 'trips', 'record']) T[t] = await open(`driver/p1/${t}?${WIN}${t === 'pay' ? '&month=2026-12-01' : ''}`);   // pay is a whole month, this one unless another is asked for
 if (process.env.SHOW) for (const [k, x] of Object.entries(T)) if (process.env.SHOW === '1' || process.env.SHOW === k) console.log(`\n=== ${k}\n${x.text.replace(/\n+/g, ' | ').slice(0, 6000)}`);
 const W0 = `${WIN}&_=1`;
 const st = await get(`/api/driver/money-statement?person=1&${W0}`), k = await get(`/api/driver/kpis?id=U-1&${W0}`), pay = await get('/api/pay/driver?person=1&month=2026-12-01');
@@ -153,7 +153,7 @@ check('Hours on a trip: Activity and Territory', same(12.5, tile(T.activity, /^H
   const t = T.activity.tables.find((x) => x.foot.length), at = (re) => t.head.findIndex((h) => re.test(h)), f = t?.foot[0] || [];
   check('Activity’s day table adds up to its own tiles: trips, km, Gross Revenue, hours', !!t && same(24, num(f[at(/^Trips Completed/)])) && same(250, num(f[at(/^Distance/)])) && same(GROSS, num(f[at(/^Gross/)])) && same(69, num(f[at(/^Online/)])) && same(12.5, num(f[at(/^Hours on a trip/)])), [t?.head, f]);
   const day = t.rows.find((r) => /^9 Dec/.test(r[0]));
-  check('…and a day runs to the last drop-off, as the strip below it draws it', /10:00\u201314:30 4\.5 h/.test(day[at(/First/)]) && /9 Dec\s+10:00\u201314:30/.test(T.activity.text), [day, T.activity.text.match(/9 Dec\s+10:00.{0,40}/)]);
+  check('…and a day runs to the last drop-off, as the strip below it draws it', /10:00\u201314:30 4\.5 h/.test(day[at(/First/)]) && /9 Dec( 2026)?\s+10:00\u201314:30/.test(T.activity.text), [day, T.activity.text.match(/9 Dec\s+10:00.{0,40}/)]);
 }
 check('Record’s weeks add up to the same trips and the same Gross Revenue: every trip of his is in them', (() => { const f = T.record.tables.find((x) => x.foot.length)?.foot[0] || []; return f.some((c) => num(c) === 24) && f.some((c) => same(num(c), GROSS)); })(), T.record.tables.map((x) => x.foot));
 
@@ -175,7 +175,7 @@ console.log('\n5. the pages beside his');
 }
 {
   await page.setViewportSize({ width: 390, height: 844 });
-  const M = {}; for (const t of ['overview', 'earnings', 'money', 'pay']) M[t] = await open(`driver/p1/${t}?${WIN}`, '?ui=phone');
+  const M = {}; for (const t of ['overview', 'earnings', 'money', 'pay']) M[t] = await open(`driver/p1/${t}?${WIN}${t === 'pay' ? '&month=2026-12-01' : ''}`, '?ui=phone');
   check('the phone shows the same Net Revenue and the same pay', Object.values(M).every((x) => /1,938\.48/.test(x.text)) && M.pay.text.includes(pay.result.pay.toFixed(2)) && !threw.length && !broke.length, [Object.fromEntries(Object.entries(M).map(([n, x]) => [n, x.text.slice(0, 300)])), threw, broke]);
 }
 

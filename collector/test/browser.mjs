@@ -43,9 +43,21 @@ export function chromiumPath() {
   return null;
 }
 
+/* A file that moved its clock (clock_midmonth.mjs) moves its pages' clock too:
+   a page that says "today" for itself would be on another day than its server. */
+function onTheSameClock(browser) {
+  const ms = globalThis.testClockShift;
+  if (!ms) return browser;
+  const script = `{ const Real = Date; globalThis.Date = class extends Real {
+    constructor(...a) { if (a.length) super(...a); else super(Real.now() + ${ms}); } static now() { return Real.now() + ${ms}; } }; }`;
+  const context = browser.newContext.bind(browser);
+  browser.newContext = async (o) => { const c = await context(o); await c.addInitScript(script); return c; };
+  browser.newPage = async (o) => { const c = await browser.newContext(o); const p = await c.newPage(); p.once('close', () => c.close().catch(() => {})); return p; };
+  return browser;
+}
 export function launchChromium(opts = {}) {
   const p = chromiumPath();
-  return chromium.launch({ ...(p ? { executablePath: p } : {}), ...opts });
+  return chromium.launch({ ...(p ? { executablePath: p } : {}), ...opts }).then(onTheSameClock);
 }
 
 /* FOCUS (api/public/focus.js, 2026-10-22) folds each long explanation under

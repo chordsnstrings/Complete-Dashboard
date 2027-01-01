@@ -126,7 +126,7 @@ async function scenario(sameDay) {
      third, with "about" where the earlier-day branch expected none. */
   const savedToday = sameDay || setOn.getTime() > Date.now() - 3600e3;
   check('the preview says what these figures ask today and what the month comes to — "about" when the days gone are planned afresh',
-    !!m && /Over today’s 106 cars these figures ask AED/.test(said) && (savedToday ? m[1] === 'about ' && !/keep the AED/.test(said) : !m[1] && /keep the AED/.test(said)),
+    !!m && /Over today’s 106 cars these figures ask AED/.test(said) && (savedToday ? (m[1] === 'about ') === !today.endsWith('-01') && !/keep the AED/.test(said) : !m[1] && /keep the AED/.test(said)),
     said.slice(0, 300));
   await page.click('[data-acx="target-save"]');
   await page.waitForFunction(() => /Saved from/.test(document.querySelector('.acx-msg')?.textContent || ''), null, { timeout: 20000 }).catch(() => {});

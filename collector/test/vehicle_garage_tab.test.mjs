@@ -61,7 +61,7 @@ check('our predicted range, called ours, with Tesla\u2019s beside it', r.basis =
 check('the likely low to high, in the open', t.includes(`Likely between ${r.low_km} to ${r.high_km} km`), t);
 check('what the prediction rests on', t.includes(`${r.km_per_pct} km over ${r.samples} drives between charges`), t);
 check('the low tyre is named', /front right very low/.test(t));
-check('warranties and warnings', /until \d+ \w+ \d{4} or 80,000 km/.test(await v.text('[data-panel="car-warranties"]')) && /Pull over safely/.test(await v.text('[data-panel="car-alerts"]')));
+check('warranties and warnings', /until \d+ \w+( \d{4})? or 80,000 km/.test(await v.text('[data-panel="car-warranties"]')) && /Pull over safely/.test(await v.text('[data-panel="car-alerts"]')));
 const links = await v.page.$$eval('[data-panel="car-tesla-service"] tbody tr', (trs) => trs.map((x) => x.querySelector('td:last-child a')?.getAttribute('href')));
 check('a Tesla visit we do not hold can be recorded, one we hold opens', links[0].startsWith(`#garage-visit/new/${plate}?tesla_visit_id=${car.services[0].visit_id}&s=tesla_service_visit`) && links[1] === `#garage-visit/${car.services[1].garage_visit_id}`, JSON.stringify(links));
 const sc = await v.text('[data-panel="car-supercharges"]');

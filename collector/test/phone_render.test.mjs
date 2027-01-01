@@ -46,10 +46,14 @@ page.on('pageerror', (e) => errors.push(`${page.url().split('#')[1] || '/'}: ${e
 const bad = { empty: [], overflow: [], squashed: [], hidden: [], small: [] };
 let seen = 0;
 
+const CONTENT = `document.querySelectorAll('.m-deck .m-card,.m-deck .m-lede,.m-deck .m-stat,.m-deck .m-row,.m-deck .m-empty,.m-deck .m-rows,.m-deck .m-fallback > * > *').length`;
 for (const route of ROUTES) {
   try {
     await page.goto(`${BASE}/?ui=phone#${route}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForTimeout(2200);
+    /* 2.2 s is enough on a free machine. Three files at a time it is not: the car and the driver
+       painted nothing yet, and passed alone (2027-01-01). A screen still empty gets ten seconds more. */
+    if (!(await page.evaluate(CONTENT))) { await page.waitForFunction(CONTENT, null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(800); }
   } catch { continue; }
   const m = await page.evaluate(() => {
     const deck = document.querySelector('.m-deck');
@@ -97,6 +101,7 @@ for (const route of ROUTES) {
 await page.setViewportSize({ width: 1440, height: 900 });
 await page.goto(`${BASE}/?ui=desktop#unit`, { waitUntil: 'domcontentloaded', timeout: 30000 });
 await page.waitForTimeout(2500);
+await page.waitForFunction(() => document.querySelectorAll('#view .panel,#view .kpi,#view table').length, null, { timeout: 10000 }).catch(() => {});
 const desk = await page.evaluate(() => ({
   ui: document.documentElement.dataset.ui,
   app: document.querySelector('#app') && getComputedStyle(document.querySelector('#app')).display,

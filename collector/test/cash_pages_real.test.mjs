@@ -123,9 +123,11 @@ console.log('\nthree drivers, worked out by hand');
   check('and the ages add up: 160 under a month old, 200 over 90 days', /Total\s+AED 160\.00\s+AED 0\.00\s+AED 0\.00\s+AED 200\.00\s+AED 360\.00/.test(t['settlement/receivables']), t['settlement/receivables'].slice(0, 900));
   check('what is still to be collected is its two parts, not a share of the fares',
     /AED 1,005\.00 is still to be collected/.test(t.settlement) && /AED 845\.00 in cash, AED 160\.00 billed/.test(t.settlement) && !/of AED [\d,.]+ in fares/.test(t.settlement), t.settlement.slice(0, 300));
-  const pay = await read(`salary`);
+  const pay = await read(`salary`); const early = back(2).slice(0, 7) !== today.slice(0, 7);
   check('a driver who drove is not said to have had no trip: the reason is the commission',
-    /what Bolt kept cannot be measured/.test(pay) && !/no (completed )?trip in this month/.test(pay), pay.slice(-600));
+    /1 driver: no Bolt order was received[^.]*what Bolt kept cannot be measured/.test(pay) || (!early && /what Bolt kept cannot be measured/.test(pay)), pay.slice(-600));
+  /* The other two drove two and three days ago: on the 1st and the 2nd that was last month. */
+  check('\u2026and "no trip in this month" is said of nobody who has one', early ? /2 drivers: no completed trip in this month/.test(pay) : !/no (completed )?trip in this month/.test(pay), pay.slice(-600));
   /* Cash held is a position on a day. Choosing "Today" moved it to nothing on
      two pages while Cash hand-in still said 845, for the same evening. */
   const day = `?from=${today}&to=${today}`;

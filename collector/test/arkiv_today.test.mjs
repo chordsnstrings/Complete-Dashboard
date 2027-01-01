@@ -118,7 +118,7 @@ const PRICED = {
     && urg.includes('For information (1)'), JSON.stringify(urg));
   const rows = await cells(page, 'ins-list');
   const at = (re) => rows.findIndex((r) => re.test(r.join('|')));
-  check('a licence row says whether the driver still drives, and when they last did', /Drove in the last 30 days \(20 Aug\)/.test(rows[at(/Person works/)]?.[2])
+  check('a licence row says whether the driver still drives, and when they last did', /Drove in the last 30 days \(20 Aug( \d{4})?\)/.test(rows[at(/Person works/)]?.[2])
     && /Not driving now: last drove 3 Nov 2025/.test(rows[at(/Person gone/)]?.[2]) && /Not driving now: no trip on record/.test(rows[at(/Person never/)]?.[2]), JSON.stringify(rows.map((r) => r[2])));
   check('…the working driver leads, and the ones who stopped close the week', at(/Person works/) === 0
     && at(/Person gone/) > at(/acceptance target/) && at(/Person gone/) < at(/Trip volume/), JSON.stringify(rows.map((r) => `${r[0]} ${r[2]}`)));

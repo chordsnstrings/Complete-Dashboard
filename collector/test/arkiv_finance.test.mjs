@@ -153,7 +153,7 @@ if (want('receipts')) {
     await press(`Show all ${rows.length}`);
     check('…and all of them, one press away', await count() === rows.length, String(await count()));
     const listed = await txtOf(page, '[data-panel="rcpt-register"]');
-    check('a replaced statement says so, and which one replaced it', (listed.match(/Replaced by a later statementthe one for 31 Aug – 6 Sep/g) || []).length === gone.length, String(gone.length));
+    check('a replaced statement says so, and which one replaced it', (listed.match(/Replaced by a later statementthe one for 31 Aug(?: 2026)? – 6 Sep(?: 2026)?/g) || []).length === gone.length, `${gone.length}: ${listed.match(/Replaced by a later statement.{0,60}/)?.[0]}`);   // the year is said once it is not this one
     await press('Hotel');
     const hotel = rows.filter((r) => r.platform === 'hotel');
     const sub = await txtOf(page, '[data-panel="rcpt-register"]');

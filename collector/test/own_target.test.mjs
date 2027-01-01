@@ -12,6 +12,7 @@
    Run on 2026-12-28 with the change taken out: withOwn returning the shares as
    they came, 4 of section 1 fail; `undone_at IS NULL` out of loadOwnTargets,
    "taken back" and two more fail; the month check out of ownIn, section 1 fails. */
+import './clock_midmonth.mjs';
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';
@@ -94,6 +95,12 @@ console.log('\n3. the pages');
   if (process.env.SHOTS) await page.locator(P).screenshot({ path: `${process.env.SHOTS}/own-target.png` });
   await press('Take it back'); await page.locator(`${P} .g-formrow`).getByText('Haseeb', { exact: true }).first().click().catch(() => {}); await page.fill(`${P} [data-field="why"] input`, 'Wrong driver'); await page.locator(`${P} .g-formrow`).getByRole('button', { name: 'Take it back', exact: true }).click(); await page.waitForTimeout(900);
   check('taken back: the reason stays on the list', /took it back: Wrong driver/.test(await words(page, P)), await words(page, P)); await close();
+  /* The 1st of a month: no day has settled, and the reason is a long sentence. It was folded behind "1 note", so the panel
+     said who works the target out and not that there is none yet (2027-01-01). Seen failing with a plain paragraph in its place. */
+  { const why = 'Nothing of January 2027 has finished yet \u2014 the first day is judged the morning after it.'; const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' }); const first = await ctx.newPage();
+    await first.route(/\/api\/target\/driver\?/, async (r) => { const d = await (await r.fetch()).json(); await r.fulfill({ json: { ...d, so_far: null, why_not: why } }); });
+    await first.goto(`${base}/#driver/p402`, { waitUntil: 'networkidle' }); await first.waitForTimeout(900); const f = await words(first, P);
+    check('on a month\u2019s first day it says why there is no figure yet, in sight', f.includes(why), f); await ctx.close(); }
   for (const w of [390, 820]) { const x = await open('driver/p402', w); const wide = await x.page.evaluate(() => document.documentElement.scrollWidth - innerWidth); check(`nothing is wider than the screen at ${w} px`, wide <= 0, wide); await x.close(); }
   check('no page error', !errs.length, errs.join(' | ')); await browser.close();
 }

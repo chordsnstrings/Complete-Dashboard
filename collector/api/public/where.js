@@ -29,7 +29,7 @@ import { q, windowLabel, href, personAddr, currentGen, alive } from './data.js';
 import { canOpenView } from './access.js';
 import { takenHtml } from './money_parts.js';
 import { T, DEF, NO_BANK_FEED } from './terms.js';
-import { cashLines, incomeLines, platformTable, basisList, fromWhere, bounded, platformName, fleetName } from './finlines.js';
+import { cashLines, incomeLines, platformTable, basisList, fromWhere, bounded, cashOfDates, platformName, fleetName } from './finlines.js';
 
 const cap1 = (s) => (s ? `${s[0].toUpperCase()}${s.slice(1)}` : '');
 const go = (html) => { const p = el('p', 'cap', html); p.dataset.fx = 'keep'; return p; };
@@ -46,12 +46,32 @@ export function placeTile(p) {
   const sub = {
     bank: () => (p.at_least ? `not counted: ${p.at_least_reason}` : 'as the payers report it'),
     office: () => (p.at_least ? 'no hand-in is recorded yet' : 'cash handed in, as recorded'),
-    drivers: () => (p.at_most ? 'an upper limit: why is below' : 'less card payments and hand-ins'),
+    /* Two lines fit under a tile, and "at most" is on the figure already. */
+    drivers: () => { const { before } = cashOfDates(p); return before ? `${money(before)} is from before these dates` : p.at_most ? 'an upper limit: why is below' : 'less card payments and hand-ins'; },
     owed_platforms: () => ((p.lands || []).length ? `next due ${dateStr(p.lands[0].on)}` : 'nothing is waiting'),
     owed_hotels: () => 'rides in these dates, not recorded as paid',
     unexplained: () => (p.reasons?.length ? `${countOf(p.reasons.length, 'cause')}, itemized below` : 'every dirham is placed'),
   }[p.key]?.() || '';
   return { ...base, value: bounded(p), sub };
+}
+
+/* The first line: where this Net Revenue is. Cash from before these dates is
+   with the drivers too, and it is no part of it (cashOfDates above); without
+   it the three parts and the Unreconciled Difference add up to Net Revenue. */
+export function whereVerdict(top, P, NAME = T.NET_REVENUE) {
+  const sum = (...ks) => r2(ks.reduce((a, k) => a + (Number(P[k]?.value) || 0), 0));
+  const at = P.drivers?.at_most || P.office?.at_least ? 'about ' : '';
+  /* Dates with no fare at all read "Of AED 0.00 Net Revenue, — is settled,
+     about AED 0.00 is cash", and dates before the card payments are read said
+     "— is settled" (the review of 2026-12-25). Both are said in words. */
+  if (!Number(top.earned) && !Number(top.riders_paid)) return { claim: `No fare is recorded for these dates, so there is no ${NAME} to place` };
+  const settled = P.bank?.value == null ? 'what is settled is not measured' : `${money(P.bank.value)} is settled`;
+  const { carried, before } = cashOfDates(P.drivers);
+  return {
+    claim: `Of ${money(top.earned)} ${NAME}, ${settled}, ${at}${money(r2(sum('office', 'drivers') - carried))} is cash, and ${money(sum('owed_platforms', 'owed_hotels'))} is still owed`,
+    sub: [before ? `Drivers also hold ${bounded({ ...P.drivers, value: before })} from before these dates.` : '',
+      P.drivers?.at_most ? `The cash is about, because ${(P.drivers.at_most_reasons || [])[0] || 'part of it is not measured'}.` : ''].filter(Boolean).join(' ') || null,
+  };
 }
 
 /* What to do about each cause (where 10). A cause with no known action says
@@ -114,18 +134,7 @@ export async function renderWhere(root) {
     ...['bank', 'office', 'drivers', 'owed_platforms', 'owed_hotels', 'unexplained'].map((k) => placeTile(P[k])).filter(Boolean),
   ];
   const AKB = glanceBand(root, windowLabel());
-  const sum = (...ks) => r2(ks.reduce((a, k) => a + (Number(P[k]?.value) || 0), 0));
-  if (top.earned != null) {
-    const at = P.drivers?.at_most || P.office?.at_least ? 'about ' : '';
-    /* Dates with no fare at all read "Of AED 0.00 Net Revenue, — is settled,
-       about AED 0.00 is cash", and dates before the card payments are read said
-       "— is settled" (the review of 2026-12-25). Both are said in words. */
-    const empty = !Number(top.earned) && !Number(top.riders_paid);
-    const settled = P.bank?.value == null ? 'what is settled is not measured' : `${money(P.bank.value)} is settled`;
-    verdict(AKB.vHost, empty ? { claim: `No fare is recorded for these dates, so there is no ${NAME} to place` }
-      : { claim: `Of ${money(top.earned)} ${NAME}, ${settled}, ${at}${money(sum('office', 'drivers'))} is cash, and ${money(sum('owed_platforms', 'owed_hotels'))} is still owed`,
-      sub: P.drivers?.at_most ? `The cash is about, because ${(P.drivers.at_most_reasons || [])[0] || 'part of it is not measured'}.` : null });
-  }
+  if (top.earned != null) verdict(AKB.vHost, whereVerdict(top, P, NAME));
   glance(AKB.tilesHost, bandTiles(TILES, { reasons: Object.fromEntries(TILES.filter((t) => t.na).map((t) => [t.label, t.na])) }).tiles);
   /* THE DAILY CHECK (docs/WHERE-THE-MONEY-PLAN.md, Phase 3): what needs
      someone, from this same answer. */
