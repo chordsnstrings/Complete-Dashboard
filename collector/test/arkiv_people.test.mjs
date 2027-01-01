@@ -16,6 +16,8 @@ const { check, start, open, done } = harness('Arkiv page phase — People');
 await start();
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
 const want = (k) => !ONLY || ONLY.includes(k);
+/* On a month's first day no day of it has settled, so the target has a reason and no figure. */
+const monthTarget = (answer) => (answer('/api/target/driver')?.so_far ? '|Month target' : '');
 
 const txtOf = (page, sel) => page.evaluate((s) => {
   const n = document.querySelector(s);
@@ -124,7 +126,7 @@ if (want('driver-overview')) {
       && (await txtOf(page, '#view .cband .vdct')).includes(`${Number(k.completed).toLocaleString('en-US')} trips over ${k.days_worked} days`), f);
     /* Grouped by the team that reads them since 2026-12-28 (api/public/driver_glance.js). */
     check('then every team\u2019s figures, one tile each: work, money, the car, whether he can work',
-      s.labels.join('|') === 'Trips Completed|Completion Rate|Days worked|Online Hours|Utilization|Gross Revenue|Platform Commission|Tips|Tolls (Salik)|Revenue per Trip|Revenue per km|Cash fares|Cash held by driver|Still owed|Month target|Car|Driving alerts per 100 km|Rider rating|Unauthorized trips|Fines|Accidents|Can take work|Driver category|Next paper to end|Warnings|Complaints|Driver pay', JSON.stringify(s.labels));
+      s.labels.join('|') === `Trips Completed|Completion Rate|Days worked|Online Hours|Utilization|Gross Revenue|Platform Commission|Tips|Tolls (Salik)|Revenue per Trip|Revenue per km|Cash fares|Cash held by driver|Still owed${monthTarget(answer)}|Car|Driving alerts per 100 km|Rider rating|Unauthorized trips|Fines|Accidents|Can take work|Driver category|Next paper to end|Warnings|Complaints|Driver pay`, JSON.stringify(s.labels));
     check('…each from the answer the tab was sent, bookings said beside trips', s.values['Trips Completed'] === Number(k.completed).toLocaleString('en-US')
       && s.subs['Trips Completed'].startsWith(`of ${k.bookings ?? k.trips} bookings`) && s.values['Gross Revenue'] === aedOf(sumOf('riders_paid'))
       && s.values['Platform Commission'] === aedOf(sumOf('fee')) && s.values['Cash held by driver'].endsWith(aedOf(S.places.driver.value)), JSON.stringify(s.values));
@@ -306,7 +308,7 @@ if (want('driver-earnings')) {
     earnedHere = await vfig(page);
     check('the tab asked for the money statement by the profile\u2019s person', !!S && S.person_id === 401, JSON.stringify(S && S.person_id));
     check('00: the first line is Net Revenue; the tiles are worked out from the statement and none is a second total', earnedHere === aedOf(S.earned)
-      && s.labels.join('|') === 'Trips Completed|Completion Rate|Days worked|Online Hours|Utilization|Gross Revenue|Platform Commission|Tips|Tolls (Salik)|Revenue per Trip|Revenue per km|Cash fares|Cash held by driver|Still owed|Month target' && s.values['Trips Completed'] === Number(k.completed).toLocaleString('en-US') && (await toned(page)).length === 0, JSON.stringify([earnedHere, s.values]));
+      && s.labels.join('|') === `Trips Completed|Completion Rate|Days worked|Online Hours|Utilization|Gross Revenue|Platform Commission|Tips|Tolls (Salik)|Revenue per Trip|Revenue per km|Cash fares|Cash held by driver|Still owed${monthTarget(answer)}` && s.values['Trips Completed'] === Number(k.completed).toLocaleString('en-US') && (await toned(page)).length === 0, JSON.stringify([earnedHere, s.values]));
     const I = await P(page, /Income Statement/); const L = I.lines; const at = (l) => num(L[Object.keys(L).find((x) => x.startsWith(l))]);
     check('the statement\u2019s own figures: Gross Revenue, commission, tips, tolls, Net Revenue', at('Gross Revenue') === sumOf('riders_paid') && at('Less Platform Commission') === sumOf('fee')
       && at('Plus Tips') === sumOf('tips') && at('Plus Tolls') === sumOf('tolls') && at('Net Revenue') === S.earned, JSON.stringify(L));

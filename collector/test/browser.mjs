@@ -43,9 +43,20 @@ export function chromiumPath() {
   return null;
 }
 
+/* A file that moved its clock (month_under_way.mjs) moves its pages' clock too. */
+async function onTheSameClock(browser) {
+  const ms = globalThis.testClockShift;
+  if (!ms) return browser;
+  const { moveClock } = await import('./month_under_way.mjs');
+  const script = `(${moveClock})(${ms})`;
+  const context = browser.newContext.bind(browser);
+  browser.newContext = async (o) => { const c = await context(o); await c.addInitScript(script); return c; };
+  browser.newPage = async (o) => { const c = await browser.newContext(o); const p = await c.newPage(); p.once('close', () => c.close().catch(() => {})); return p; };
+  return browser;
+}
 export function launchChromium(opts = {}) {
   const p = chromiumPath();
-  return chromium.launch({ ...(p ? { executablePath: p } : {}), ...opts });
+  return chromium.launch({ ...(p ? { executablePath: p } : {}), ...opts }).then(onTheSameClock);
 }
 
 /* FOCUS (api/public/focus.js, 2026-10-22) folds each long explanation under

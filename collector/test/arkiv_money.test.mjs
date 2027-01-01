@@ -305,12 +305,12 @@ const PNAME = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
     && near(v('Net Revenue') + v('Less cash fares') + v('Less not paid out yet') + (v('Difference from Uber’s daily statement') || 0), v('Settlements for these trips')), JSON.stringify(r.uber));
   check('…the commission in its two parts, and the difference with the reason Where the money is gives it',
     near(v('Uber’s service fee') + v('VAT on commission'), v('Less Platform Commission'))
-    && r.uber.find((x) => /^Difference/.test(x.label))?.note === w.places.find((x) => x.key === 'unexplained').reasons.find((x) => x.key === 'uber_statement').why, JSON.stringify(r.uber));
+    && r.uber.find((x) => /^Difference/.test(x.label))?.note === w.places.find((x) => x.key === 'unexplained').reasons.find((x) => x.key === 'uber_statement')?.why, JSON.stringify(r.uber));
   const u = live.find((p) => p.platform === 'uber'), wk = (l) => v(l, r.weekly);
   check('Uber\'s weekly statements: their gross, commission, net, tips, Salik and cash, to the payment they lead to',
     wk('Gross Revenue on the statements') === u.statement_gross && wk('Less Platform Commission, before VAT') === -u.statement_fees && wk('Net on the statements') === u.statement_net
     && near(wk('Payment the statements lead to'), u.statement_net + u.statement_tips + u.statement_salik - u.statement_cash), JSON.stringify(r.weekly));
-  check('…and how far their gross is from the trips\' Gross Revenue, in words', r.weeklyText.includes(`${aed(inc.by_platform.find((b) => b.platform === 'uber').gross_revenue - u.statement_gross)} less than the Gross Revenue of the trips`), r.weeklyText.slice(-400));
+  check('…and how far their gross is from the trips\' Gross Revenue, in words', ((by) => r.weeklyText.includes(`${aed(Math.abs(by))} ${by >= 0 ? 'less' : 'more'} than the Gross Revenue of the trips`))(inc.by_platform.find((b) => b.platform === 'uber').gross_revenue - u.statement_gross), r.weeklyText.slice(-400));
   /* Uber's tree: plain names, one indented statement, no share column. */
   check('no code of Uber\'s is on the page, and no "Share of its parent"', !/little fare|your earnings|taxes earnings|reimbursements expenses|driver tax\b|[a-z]+_[a-z]+/.test(r.text) && !/Share of its parent/i.test(r.text)
     && r.tree.some((x) => x.label === 'Base fare') && r.tree.some((x) => x.label === 'VAT on commission') && r.tree.some((x) => x.label === 'A new uber line'), (r.text.match(/.{20}[a-z]+_[a-z]+.{10}/) || [''])[0]);
@@ -318,7 +318,7 @@ const PNAME = { uber: 'Uber', bolt: 'Bolt', yango: 'Yango', hotel: 'Hotel' };
   check('the unindented lines add up to the total of the statement; a deeper line sits further in', near(top.reduce((a, x) => a + cellNum(x.value), 0), cellNum(r.tree.at(-1).value))
     && r.tree.find((x) => x.label === 'Base fare').pad > r.tree.find((x) => x.label === 'Fares').pad && r.tree.find((x) => x.label === 'Fares').pad > 0, JSON.stringify(r.tree));
   check('the payments feed, which repeats part of the weeks, is said and not added', !r.tree.some((x) => /Fares after Uber/.test(x.label)) && /payments feed also shows AED 1,840\.00/.test(r.text));
-  check('each breakdown panel wears its weeks under its title', r.badges.every((b) => /^Statement weeks \d+ \w+ – \d+ \w+ \d{4} \(31 of 31 days\)$/.test(b)), JSON.stringify(r.badges));
+  check('each breakdown panel wears its weeks under its title', r.badges.every((b) => /^Statement weeks \d+ \w+( \d{4})? – \d+ \w+ \d{4} \(31 of 31 days\)$/.test(b)), JSON.stringify(r.badges));
   check('a deduction is signed', r.bars['rev-took'].length > 0 && r.bars['rev-took'].every(([, x]) => x.startsWith('−')) && r.bars['rev-added'].length <= 8, JSON.stringify(r.bars['rev-took']));
   check('it is "platform" throughout, and "Accounted for" is gone', !/\bchannels?\b/i.test(r.text) && !/accounted for/i.test(r.text), (r.text.match(/.{30}\bchannels?\b.{20}/i) || [''])[0]);
   check('no US-style date', !/\b[A-Z][a-z]{2} \d{1,2}, \d{4}/.test(r.text), (r.text.match(/\b[A-Z][a-z]{2} \d{1,2}, \d{4}/) || [''])[0]);

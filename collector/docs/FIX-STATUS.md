@@ -10246,9 +10246,14 @@ Found by opening every page on 1 January (AUDIT, 2027-01-01). Both are older tha
 | For one day, Finance said that many times the day's Net Revenue "of it is cash held by drivers", a share far above 100%, and the first line of Where the money is counted the same cash | The place "Cash held by drivers" is ALL the cash they hold. The answer names the part from before the dates (`places[drivers].parts` `carried`) and the two sentences did not read it. The figures were right: what was earned and the older cash are what the places hold | `cashOfDates` in `finlines.js`. Both sentences count only the cash of the dates; on Where the money is, settled, cash, owed and the Unreconciled Difference add up to the Net Revenue again, to the fils on that day's figures. Both tiles keep the whole amount and say how much of it is from before these dates |
 | Forecast had no figure for January on 1 January: the list starts at February, and the tile said only that no whole day was collected | the answer has held the running month's forecast (`current_month`) all along; the page never read it | the tile gives the running month by the trend method, with its range, and says no whole day has been collected yet. From the 2nd it is the month so far, as before |
 
+| On the 1st a driver's Target panel said who works the target out, and not that there is no figure yet | the reason was there and was folded behind "1 note", being longer than fifteen words (`focus.js`) | the first line of the panel stays in sight (`driver_target.js`) |
+
 With nothing from before the dates both sentences read as they did. Hand-ins that paid for more than the dates took leave none of their cash with the drivers, and never a minus.
 
 Proof: `test/finance_lines.test.mjs` 10e to 10g and `test/forecast_page.test.mjs` "the first day of a month". Finance's old file fails three of them, the old sum on Where the
 money is one, Forecast's old file one. Looked at with production's data at 1440 and 390 px.
 
-`test/arkiv_finance.test.mjs` failed from this day on with nothing wrong: a 2026 statement's dates now carry the year. It fails the same on `2bae184`; the check takes both.
+**The browser tests on the first day of a year.** The full browser run on 1 January had 30 of 181 files failing. Each was read before it was changed: one fault in the app (the Target panel, above), the
+rest in the tests. Two causes: a date of last year carries its year, and a month on its first day has nothing in it. The first kind now takes a date with or without its year. For the second,
+`test/month_under_way.mjs`, imported first, moves the clock of the process and of its browser pages back into the month before, on days 1 to 4 only. Worth knowing when reading a page on the 1st: the
+pay run of the month before holds few people, because most wait for Uber's last day. `own_target.test.mjs` holds the Target panel's line and fails on the old file.

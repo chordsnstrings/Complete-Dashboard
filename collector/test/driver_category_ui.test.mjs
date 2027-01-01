@@ -111,7 +111,7 @@ console.log('\n1. a visitor reads it, and is told how to set one');
     /Sign in to set a category/.test(edit) && await v.page.locator('[data-pick]').count() === 0 && await v.page.locator('[data-set]').count() === 0, edit);
   const people = await text(v.page, '[data-panel="dcat-people"]');
   check('the table says each category in words, the cancellation with its date and reason, Not yet categorized as itself',
-    /Company · Commissioned/i.test(people) && /Cancelled · \d+ \w+ · Resigned/i.test(people) && /Not yet categorized/i.test(people)
+    /Company · Commissioned/i.test(people) && /Cancelled · \d+ \w+( \d{4})? · Resigned/i.test(people) && /Not yet categorized/i.test(people)
     && /owes: nothing recorded/i.test(people), people.slice(0, 600));
   check('the people who drove in the last 180 days: 7 of 8, with the way to all of them',
     /Showing 7 of 8 \(drove in the last 180 days\) · Show all 8/.test(people), people.slice(0, 200));
@@ -276,7 +276,7 @@ console.log('\n5b. tiers: the column, the filter, the tab, a set and an override
   check('…the column adds up to its foot, and the statement to the same figure', sum.foot > 0 && sum.cells === sum.foot && sum.lines.at(-1) === sum.foot
     && sum.lines[0] + sum.lines[1] + sum.lines[2] === sum.lines.at(-1) && sum.lines[3] === null, JSON.stringify(sum));
   check('…somebody who did not drive reads that, never AED 0.00', sum.rows.includes('did not drive') && !sum.rows.some((x) => /^(AED )?0\.00$/.test(x)), sum.rows.join(' | '));
-  check('…the month says it is final, and what is on either side of it', /‹ \w+ \d{4}: before the first month worked out/.test(mt) && /Final since 5 \w+ \d{4}/i.test(mt) && /not over yet ›/.test(mt), mt.slice(0, 260));
+  check('…the month says it is final, and what is on either side of it', /‹ \w+ \d{4}: before the first month worked out/.test(mt) && (new Date(Date.now() + 4 * 3600e3).getUTCDate() < 5 ? /Provisional until 5 \w+ \d{4}/i : /Final since 5 \w+ \d{4}/i).test(mt) && /not over yet ›/.test(mt), mt.slice(0, 260));
   check('…the reasons for no tier are grouped, and add up to the tile', /Reason for no tier Drivers no category on the month’s last day 2 .* No tier 4/.test(mt), mt.slice(0, 700));
   check('…the answer names the tiers', /2 drivers in Tier A, 1 in Tier B and 1 in Tier C\. 4 have no tier\./.test(await text(t.page, '#pageAnswer')), await text(t.page, '#pageAnswer'));
   const cellTitle = await t.page.locator('[data-panel="tier-month"] td span[title*="before commission"]').first().getAttribute('title').catch(() => null);

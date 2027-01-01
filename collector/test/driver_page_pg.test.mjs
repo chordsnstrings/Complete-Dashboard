@@ -48,7 +48,7 @@ try {
     await q(`INSERT INTO driver_page_person (person_id, allowed, set_by) VALUES ($1, true, 'ahsan')`, [i]);
   }
   await q(`INSERT INTO driver_page_setting (open, answers_by, why, set_by) VALUES (true, 'ahsan', 'made up', 'owner')`);
-  for (let i = 0; i < 14; i += 1) await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, status, price, payment_type) VALUES ('uber', 'ecosine', $1, 'U1', 'made up', 'X10001', ($2::date + time '09:00')::timestamp AT TIME ZONE 'Asia/Dubai' - interval '9 hours', 'completed', 40, 'card')`, [`t${i}`, `${today.slice(0, 7)}-02`]);
+  for (let i = 0; i < 14; i += 1) await q(`INSERT INTO trip (platform, fleet_id, external_id, driver_ext_id, driver_name, plate, requested_at, status, price, payment_type) VALUES ('uber', 'ecosine', $1, 'U1', 'made up', 'X10001', ($2::date + time '09:00')::timestamp AT TIME ZONE 'Asia/Dubai' - interval '9 hours', 'completed', 40, 'card')`, [`t${i}`, `${today.slice(0, 7)}-01`]);
 
   const texts = []; const door = driverDoor({ db: pool, tx, log: { error: console.error }, newCode: () => '135791', send: async (m) => { texts.push(m); return { ok: true, messageId: 'x' }; } });
   const app = express(); app.use(express.json()); app.use(door.stand);

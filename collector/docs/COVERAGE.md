@@ -14066,6 +14066,8 @@ January `leave_service`, `pay_by_hand` and `pay_known` (they pay "last month", a
 `driver_glance` and `garage_pages` (a day of another year is written with its year). All ten hold on any date now. Two rules for the next one: a test whose
 people left "four days ago" starts with `import './clock_midmonth.mjs'`, and a test that pays December 2026 gives it a rule version of its own, as
 `mock_pay.mjs` does.
+The browser files were not in that run, and 30 of them failed on the day itself (FIX-STATUS JAN1). A check that reads a date takes it with and without its year; a file about a month under way imports
+`test/month_under_way.mjs` first.
 
 ## `waitForLoadState('networkidle')` waits once — 2026-12-31
 

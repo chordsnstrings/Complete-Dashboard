@@ -139,7 +139,7 @@ console.log('\nthe offers, a row per channel');
   check('Bolt’s row carries the 212, and Yango’s never does', /^212$/.test(of('Bolt')[3]) && !of('Yango').some((c) => /212/.test(c)), JSON.stringify(t.rows));
   check('Bolt says why there is no rate', /files the offers not taken, and not how many it made/.test(of('Bolt')[4]), of('Bolt')[4]);
   check('Yango: 21 offers, 19 accepted, 2 not taken, 90.5%', of('Yango').slice(1, 5).join() === '21,19,2,90.5%', of('Yango').join());
-  check('…from a named report with its dates', /Yango’s driver report, 14 Dec to 20 Dec/.test(of('Yango')[5]), of('Yango')[5]);
+  check('…from a named report with its dates', /Yango’s driver report, 14 Dec( 2026)? to 20 Dec( 2026)?/.test(of('Yango')[5]), of('Yango')[5]);
   check('Uber and the hotel are rows, "not filed"', /Not filed/.test(of('Uber')[5]) && /Not filed/.test(of('Hotel')[5]));
   const d = await table(page, 'funnel-drivers');
   check('one word for all is one line, not a column', !d.head.includes('State') && /All 3 drivers are active on Yango/.test(await text(page, '[data-panel="funnel-drivers"]')), JSON.stringify(d.head));

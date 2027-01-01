@@ -35,6 +35,7 @@
    (2); the one-day tile taken out (1); "0 of 0" on the full list (1); the
    platform back in the basis line (2); the phone's "0 unauthorized trips" (1);
    the linked cars taken out of `plates` in unauthorized_routes.js (1). */
+import './month_under_way.mjs';
 import { mountAll } from './mount.mjs';
 import { launchChromium } from './browser.mjs';
 import { kit, checker } from './unbooked_kit.mjs';

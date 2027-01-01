@@ -26,6 +26,7 @@
    to those who left not named; payrun.js, "Paid" alone on a man the bank sent
    back; bankfile.js, the same man only "Not paid".
    SHOTS=<dir> writes screenshots there. */
+import './month_under_way.mjs';
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium, pressed } from './browser.mjs';
 import { dubaiDay } from '../api/public/tz.js';
