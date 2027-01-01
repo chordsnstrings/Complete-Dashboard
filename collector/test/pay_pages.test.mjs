@@ -26,7 +26,7 @@
    salik.js, the three tiles with no statement loaded  → "0 are doubtful"
    pay_routes.js, an investor's whole month in a part  → AED 677 on nobody
    SHOTS=<dir> writes screenshots there. */
-import './month_under_way.mjs';
+import './clock_midmonth.mjs';
 import { app as mock } from '../mockapi.mjs';
 import { launchChromium, pressed } from './browser.mjs';
 import { dubaiDay } from '../api/public/tz.js';

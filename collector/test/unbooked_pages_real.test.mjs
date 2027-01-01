@@ -35,7 +35,7 @@
    (2); the one-day tile taken out (1); "0 of 0" on the full list (1); the
    platform back in the basis line (2); the phone's "0 unauthorized trips" (1);
    the linked cars taken out of `plates` in unauthorized_routes.js (1). */
-import './month_under_way.mjs';
+import './clock_midmonth.mjs';
 import { mountAll } from './mount.mjs';
 import { launchChromium } from './browser.mjs';
 import { kit, checker } from './unbooked_kit.mjs';
@@ -95,7 +95,7 @@ console.log('\nNothing in the database');
   const f = T.feeds;
   check('Vehicle feeds: no car to look at is not "every car sent something", nor "every car is on this list"',
     !/every car sent|Every car in service|\n\. /i.test(f) && /marks no car as active, so there is no car to look at/.test(f), f.slice(0, 900));
-  const m = T['money-recovered'];
+  const m = await read('money-recovered/2026-12');   // cases start on 1 January 2027
   check('Money recovered: a month before the start day is not a column of zeros, and points at the page that counts them',
     /were not sorted into cases, because no case opens for a trip before/.test(m) && /counted on Unauthorized trips/.test(m) && !/Journeys with no booking/.test(m) && !/Still open/.test(m), m.slice(0, 900));
   /* The phone's own shell, on the same nothing. */

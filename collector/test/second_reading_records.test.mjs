@@ -6,7 +6,7 @@
 
    Proved by putting each old line back and watching its check fail
    (2026-12-26); the change taken out is named beside each check. */
-import './month_under_way.mjs';
+import './clock_midmonth.mjs';
 import express from 'express';
 import { launchChromium } from './browser.mjs';
 import { refusedWords } from '../api/public/source_health.js';

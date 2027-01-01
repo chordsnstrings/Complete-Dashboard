@@ -10,7 +10,7 @@
      · asked_.get('w') in garagevisit.js            section 3: the same
      · `why` in the rows sent from the km table     section 2: the odd number never saves
      · canDo('garage.assign') before the rule form  section 4: the technician is offered it */
-import './month_under_way.mjs';
+import './clock_midmonth.mjs';
 import { rig, box, chip } from './upkeep_rig.mjs';
 import { today, addDays } from '../api/public/garage_ui.js';
 const R = await rig(/\/api\/(upkeep\/|garage\/|fleet\/cars)/); const { check, q, get, open, end } = R;

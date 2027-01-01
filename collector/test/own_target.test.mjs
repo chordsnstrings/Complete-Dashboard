@@ -12,7 +12,7 @@
    Run on 2026-12-28 with the change taken out: withOwn returning the shares as
    they came, 4 of section 1 fail; `undone_at IS NULL` out of loadOwnTargets,
    "taken back" and two more fail; the month check out of ownIn, section 1 fails. */
-import './month_under_way.mjs';
+import './clock_midmonth.mjs';
 import { PGlite } from '@electric-sql/pglite';
 import { applySchema } from './schema.mjs';
 import { mountAll } from './mount.mjs';

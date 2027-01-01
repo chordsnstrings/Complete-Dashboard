@@ -10255,5 +10255,5 @@ money is one, Forecast's old file one. Looked at with production's data at 1440 
 
 **The browser tests on the first day of a year.** The full browser run on 1 January had 30 of 181 files failing. Each was read before it was changed: one fault in the app (the Target panel, above), the
 rest in the tests. Two causes: a date of last year carries its year, and a month on its first day has nothing in it. The first kind now takes a date with or without its year. For the second,
-`test/month_under_way.mjs`, imported first, moves the clock of the process and of its browser pages back into the month before, on days 1 to 4 only. Worth knowing when reading a page on the 1st: the
+`test/clock_midmonth.mjs`, imported first, now moves the clock of the file's browser pages too, not only of its process. Worth knowing when reading a page on the 1st: the
 pay run of the month before holds few people, because most wait for Uber's last day. `own_target.test.mjs` holds the Target panel's line and fails on the old file.
