@@ -131,6 +131,7 @@ const freePort = () => new Promise((resolve, reject) => {
   });
 });
 
+let done = false;
 const startMock = async (port, base) => {
   const m = spawn(process.execPath, ['mockapi.mjs'],
     { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PORT: String(port) } });
@@ -146,6 +147,9 @@ const startMock = async (port, base) => {
     await new Promise((r) => setTimeout(r, 300));
   }
   console.log(`started mockapi.mjs on ${base} for the browser tests`);
+  /* It stopped once partway through a run (2027-01-01): phone_render and
+     phone_today_only gave no result, and nothing said why. Say it, with what it last wrote. */
+  m.on('exit', (code, signal) => { if (!done) console.error(`\nmockapi.mjs on ${base} STOPPED during the run (${signal || `exit ${code}`}): the files that use it fail from here on.\n${why.split('\n').slice(-12).join('\n')}`); });
   return m;
 };
 
@@ -193,7 +197,7 @@ if (opts.skipBrowser) {
    this one — so this single line is what points them at whichever server the
    block above settled on. */
 if (!opts.skipBrowser) process.env.SMOKE_BASE = base;
-const stopMock = () => { if (mock && mock.exitCode === null) mock.kill('SIGTERM'); };
+const stopMock = () => { done = true; if (mock && mock.exitCode === null) mock.kill('SIGTERM'); };
 process.on('exit', stopMock);
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stopMock(); process.exit(1); });
 

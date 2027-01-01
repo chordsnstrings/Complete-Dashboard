@@ -10257,3 +10257,6 @@ money is one, Forecast's old file one. Looked at with production's data at 1440 
 rest in the tests. Two causes: a date of last year carries its year, and a month on its first day has nothing in it. The first kind now takes a date with or without its year. For the second,
 `test/clock_midmonth.mjs`, imported first, now moves the clock of the file's browser pages too, not only of its process. Worth knowing when reading a page on the 1st: the
 pay run of the month before holds few people, because most wait for Uber's last day. `own_target.test.mjs` holds the Target panel's line and fails on the old file.
+All 30 pass after the corrections, run again together. Two more of the tests' own faults came out of it: `phone_render` gave every screen a fixed 2.2 s, too little beside two other files, and now
+waits for the content (with every answer held back 2.5 s the old file calls 15 screens empty, the new one none); and the runner said nothing when its practice server on :8099 stopped partway through
+the first run, and now does. Why it stopped is not known; it did not happen again.
