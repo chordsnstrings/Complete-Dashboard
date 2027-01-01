@@ -142,7 +142,11 @@ function forecastGlance(root, { d, next, sNext, ip, sdy }) {
     sNext ? { label: `${MONTH(next.m)}, same month last year`, value: fmt(sNext.point), sub: range(sNext) ? `range ${range(sNext)}` : 'no range can be given' }
       : { label: `${MONTH(next.m)}, same month last year`, na: 'too few months can be compared with the year before' },
     ip ? { label: `${MONTH(ip.m)} so far`, value: fmt(ip.trips_so_far), sub: `${countOf(ip.days_so_far, 'whole day')}; on track for ${fmt(ip.projected)}` }
-      : { label: 'The month so far', na: 'no whole day of the current month has been collected yet' },
+      /* On the 1st nothing is counted yet, and the list starts at the month
+         after: on 1 January 2027 the page had no figure for January at all. */
+      : d.current_month?.point != null ? { label: `${MONTH(d.current_month.m)}, trend method`, value: fmt(d.current_month.point),
+        sub: `${range(d.current_month) ? `range ${range(d.current_month)}; ` : ''}no whole day has been collected yet` }
+        : { label: 'The month so far', na: 'no whole day of the current month has been collected yet' },
     sdy ? { label: `Against the same ${sdy.through_day} days of ${MONTH(sdy.ly_m)}`, value: moveStr(sdy.ratio), sub: `${fmt(sdy.trips_so_far)} against ${fmt(sdy.ly_same_days)}` }
       : { label: 'Against the same days last year', na: 'last year\u2019s same days cannot be compared' },
     err.line != null ? { label: 'Trend method, average error', value: `${err.line}%`, sub: `over the ${countOf(scored, 'month')} that can be checked` }

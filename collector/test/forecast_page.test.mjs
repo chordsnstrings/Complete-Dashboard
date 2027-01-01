@@ -287,6 +287,29 @@ check('and that today is left out',
 check('the month in progress is also scored against the same days last year',
   /Against the same 21 days of Aug 2025/i.test(ipTxt), ipTxt.slice(0, 500));
 
+/* ── the 1st of a month: nothing counted yet ─────────────────────────────
+   On 1 January 2027 the list started at February and the tile said only that no
+   whole day was collected, so the page had no figure for January at all. The
+   answer carries one (current_month). */
+console.log('\nthe first day of a month');
+{
+  const first = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' })).newPage();
+  const d1 = await (await fetch(`${base}/api/forecast`)).json();
+  const read = async (cm) => {
+    await first.route('**/api/forecast?*', (r) => r.fulfill({ json: { ...d1, in_progress: null, same_days_year_ago: null, current_month: cm } }));
+    await first.route('**/api/forecast', (r) => r.fulfill({ json: { ...d1, in_progress: null, same_days_year_ago: null, current_month: cm } }));
+    await first.goto('about:blank'); await first.goto(`${base}/#forecast`, { waitUntil: 'networkidle' }); await first.waitForSelector('[data-panel="fc-months"] table');
+    await first.waitForTimeout(1500);   // a figure counts up as it appears
+    return (await first.$eval('#view', (e) => e.innerText)).replace(/\s+/g, ' ');
+  };
+  const t1 = await read({ m: '2026-08', point: 12300, low: 9100, high: 15500, kind: 'in_progress' });
+  check('the running month shows its own forecast and range, and says no whole day is in yet',
+    /Aug 2026, trend method 12,300 range 9,100 to 15,500; no whole day has been collected yet/i.test(t1) && !/on track for/.test(t1), t1.slice(0, 900));
+  const t2 = await read(null);
+  check('…and with no forecast for it, the reason alone', /The month so far no whole day of the current month has been collected yet/i.test(t2), t2.slice(0, 900));
+  await first.context().close();
+}
+
 /* ── nothing threw ──────────────────────────────────────────────────── */
 check('the page rendered with no script error', errs.length === 0, errs.join(' | '));
 

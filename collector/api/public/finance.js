@@ -35,7 +35,7 @@ import { canOpenView, unread, NOT_SHOWN } from './access.js';
 import { dubaiDay } from './tz.js';
 import { T, DEF, NO_BANK_FEED } from './terms.js';
 import { ledgerName } from './statement_feeds.js';
-import { weekOnWeek, uberLines, awaiting, bounded, platformName } from './finlines.js';
+import { weekOnWeek, uberLines, awaiting, bounded, cashOfDates, platformName } from './finlines.js';
 
 const sentence = (s) => { const t = String(s || ''); return t ? `${t[0].toUpperCase()}${t.slice(1)}${/[.!?]$/.test(t) ? '' : '.'}` : ''; };
 const failed = (e) => ({ failed: String(e?.message || e || 'no answer') });
@@ -69,10 +69,12 @@ export function financeVerdict(inc, P) {
      stood over dates with no booking at all (the review of 2026-12-25). */
   if (!net && !Number(inc.gross_revenue)) return { claim: 'No fare is recorded for these dates' };
   if (held?.value == null || !(net > 0)) return { claim: `The fleet kept ${money(net)} of the ${money(inc.gross_revenue)} riders and hotels were charged` };
+  const { own, before } = cashOfDates(held);
   return {
-    claim: `${money(net)} ${T.NET_REVENUE}, and ${bounded(held)} of it is cash held by drivers`,
-    figure: pct((Number(held.value) / net) * 100, 0), unit: `of ${T.NET_REVENUE} is cash with drivers`,
-    sub: held.at_most ? `At most, because ${(held.at_most_reasons || [])[0] || 'the card part is not known'}.` : null,
+    claim: `${money(net)} ${T.NET_REVENUE}, and ${bounded(own)} of it is cash held by drivers`,
+    figure: pct((Number(own.value) / net) * 100, 0), unit: `of ${T.NET_REVENUE} is cash with drivers`,
+    sub: [before ? `Drivers hold ${bounded(held)} in all: ${money(before)} is from before these dates.` : '',
+      held.at_most ? `At most, because ${(held.at_most_reasons || [])[0] || 'the card part is not known'}.` : ''].filter(Boolean).join(' ') || null,
   };
 }
 
@@ -87,6 +89,7 @@ export function financeTiles({ inc, P = {}, k = null, today = dubaiDay(new Date(
   const place = (p, sub) => (p?.value == null ? { na: whereFailed === NOT_SHOWN ? NOT_SHOWN : whereFailed ? unread('/api/money/where', `Where the money is could not be read (${whereFailed.slice(0, 80)})`) : p?.absent_reason || 'not measured for these dates' }
     : { value: bounded(p), sub });
   const fee = inc?.platform_commission;
+  const before = cashOfDates(P.drivers).before;
   return [
     { label: T.NET_REVENUE, hero: true, who: false, key: 'fin-net', to: href('income'), ...(inc?.net_revenue == null ? { na: why }
       : { value: money(inc.net_revenue), sub: 'after commission, with tips, tolls and refunds', delta: week('net_revenue'), spark: series('net_revenue') }) },
@@ -97,7 +100,7 @@ export function financeTiles({ inc, P = {}, k = null, today = dubaiDay(new Date(
       : { value: money(fee), sub: Number(gross) ? `${pct((Math.abs(fee) / gross) * 100, 1)} of ${T.GROSS_REVENUE}` : null }) },
     { label: T.GROSS_PROFIT, who: false, key: 'fin-gp', to: href('income'), ...(gp.value == null ? { na: gp.absent_reason || why }
       : { value: bounded(gp), sub: gp.estimate ? gp.estimate_reason : inc.gross_margin_pct != null ? `${T.GROSS_MARGIN} ${inc.gross_margin_pct}%` : DEF[T.GROSS_PROFIT] }) },
-    { label: T.CASH_DRIVERS, who: false, key: 'fin-cash', to: canOpenView('deposits') ? href('deposits') : null, ...place(P.drivers, P.drivers?.at_most ? 'an upper limit: why is on Where the money is' : 'cash fares, less hand-ins and card payments') },
+    { label: T.CASH_DRIVERS, who: false, key: 'fin-cash', to: canOpenView('deposits') ? href('deposits') : null, ...place(P.drivers, before ? `${money(before)} is from before these dates` : P.drivers?.at_most ? 'an upper limit: why is on Where the money is' : 'cash fares, less hand-ins and card payments') },
     { label: T.UNRECONCILED, who: false, key: 'fin-unrec', to: canOpenView('where') ? href('where') : null,
       ...place(P.unexplained, (P.unexplained?.reasons || []).length ? `${countOf(P.unexplained.reasons.length, 'cause')}, on Where the money is` : 'every dirham is placed') },
   ];

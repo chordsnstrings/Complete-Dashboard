@@ -26,6 +26,21 @@ const cap1 = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 export const bound = (l) => `${l?.estimate ? 'estimate ' : ''}${l?.at_most ? 'at most ' : l?.at_least ? 'at least ' : ''}`;
 /** "at most AED 5.00", or null where it was not measured. */
 export const bounded = (l) => (l?.value == null ? null : `${bound(l)}${money(l.value)}`);
+/** What the drivers hold, split by the dates it was taken in. The place is ALL
+    they hold, and the server names the part from before these dates
+    (api/where_money_routes.js, the "carried" part). On 1 January 2027 Finance
+    called all of it a part of that one day's Net Revenue, and the share came out
+    above 100%: nearly all of that cash was December's. Only `own` may be called
+    a part of these dates' Net Revenue. */
+export function cashOfDates(p) {
+  if (p?.value == null) return { own: p || null, carried: 0, before: 0 };
+  const cents = (v) => Math.round(v * 100) / 100;
+  const carried = Number((p.parts || []).find((x) => x.key === 'carried')?.value) || 0;
+  /* Hand-ins can pay for more than these dates took; then none of these dates'
+     cash is left with the drivers, and never a minus. */
+  const own = carried > 0 ? Math.max(0, cents(p.value - carried)) : p.value;
+  return { own: { ...p, value: own }, carried, before: carried > 0 ? cents(p.value - own) : 0 };
+}
 const line = (label, v, note, more = {}) => ({ label, ...(v == null ? { na: note || 'not reported for these dates' } : { value: money(v), note }), ...more });
 /** Days of the window whose Uber money is still an estimate, and how much. */
 export function awaiting(byDay) {

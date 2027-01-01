@@ -3967,3 +3967,17 @@ Read-only, through `bin/prod-mirror.mjs`, 02:49 to 03:47 UTC (06:49 to 07:47 in 
 | Cut lists (`slice-audit`) | 15, one named, known: "Who is holding cash" |
 
 **Nothing new.** Known and left: a panel 3 to 4 px too wide at 390 px, on 27 pages.
+
+## The first day of a month and of a year, looked at on production — 2027-01-01
+
+Read-only, through `bin/prod-mirror.mjs`, 04:10 to 04:31 UTC (08:10 to 08:31 in Dubai), on `35086e8`: 231 addresses at 1500 px and on the phone at 390 px, and `live-audit`.
+
+| Pass | Result |
+|---|---|
+| Every page drawn | none broken, nothing thrown; `/api/health` within 0.73 s and no restart |
+| Live invariants | 49 hold, two known ones do not |
+| The pages that had changed most since the day before (17), opened alone | each fills in, and says why it is empty: the year is hours old. To do, Month target and Today read right; nothing was set back to zero wrongly |
+| The month rules (SWP117) | right on Forecast, Capacity, Trends and Driver retention |
+
+**Two findings**, both in FIX-STATUS JAN1: the first line of Finance and of Where the money is, and Forecast without a figure for January. Causes shows a steep fall from December to January and is
+right: the row says January holds 1 of its 31 days and that it is no change in the business.
